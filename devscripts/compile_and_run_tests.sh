@@ -47,7 +47,13 @@
 #   -b, --build-dir   Build directory (default: build-tests).
 #   -j, --jobs N      Number of parallel jobs (default: number of CPUs).
 #       --coverage    Build with coverage instrumentation (KLOG_COVERAGE=ON).
+#       --qt-dir DIR  Qt installation to use, e.g. ~/Qt/6.9.1/macos. Also taken
+#                     from the QT_DIR environment variable.
 #   -h, --help        Show this help.
+#
+# Qt is found in this order: --qt-dir / QT_DIR, the newest version installed by
+# the Qt online installer under ~/Qt (the one Qt Creator uses), and finally the
+# Qt installed in the system (e.g. Debian/Ubuntu packages).
 #
 # Examples:
 #   devscripts/compile_and_run_tests.sh                    # all the tests
@@ -80,6 +86,7 @@ CLEAN=false
 BUILD_DIR="build-tests"
 JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"
 COVERAGE=OFF
+QT_PREFIX="${QT_DIR:-}"
 TEST_REGEX=""
 
 while [ $# -gt 0 ]; do
@@ -88,6 +95,7 @@ while [ $# -gt 0 ]; do
         -b|--build-dir) [ $# -ge 2 ] || die "$1 needs a value"; BUILD_DIR="$2"; shift ;;
         -j|--jobs)      [ $# -ge 2 ] || die "$1 needs a value"; JOBS="$2"; shift ;;
         --coverage)     COVERAGE=ON ;;
+        --qt-dir)       [ $# -ge 2 ] || die "$1 needs a value"; QT_PREFIX="$2"; shift ;;
         -h|--help)      usage; exit 0 ;;
         -*)             die "Unknown option: $1 (use --help)" ;;
         *)              [ -z "$TEST_REGEX" ] || die "Only one test_regex is allowed"
@@ -114,16 +122,43 @@ REPO_ROOT="$PWD"
 command -v cmake >/dev/null || die "cmake not found"
 command -v ctest >/dev/null || die "ctest not found"
 
-GENERATOR=()
+# Qt: --qt-dir / QT_DIR, else the newest one from the Qt online installer
+# (~/Qt/<version>/<platform>), else the system one (nothing to pass to CMake).
+if [ -z "$QT_PREFIX" ]; then
+    QT_PREFIX="$(
+        for candidate in "$HOME"/Qt/[0-9]*/macos "$HOME"/Qt/[0-9]*/gcc_64 "$HOME"/Qt/[0-9]*/gcc_arm64 \
+                         "$HOME"/Qt/[0-9]*/linux_gcc_64 "$HOME"/Qt/[0-9]*/linux_gcc_arm64; do
+            [ -f "$candidate/lib/cmake/Qt6/Qt6Config.cmake" ] || continue
+            version="$(basename "$(dirname "$candidate")")"
+            printf '%s\t%s\n' "$version" "$candidate"
+        done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | cut -f2-
+    )"
+fi
+if [ -n "$QT_PREFIX" ]; then
+    QT_PREFIX="${QT_PREFIX%/}"
+    [ -f "$QT_PREFIX/lib/cmake/Qt6/Qt6Config.cmake" ] \
+        || die "No Qt6 found in '$QT_PREFIX' (missing lib/cmake/Qt6/Qt6Config.cmake)"
+    # CMake reads CMAKE_PREFIX_PATH from the environment too
+    export CMAKE_PREFIX_PATH="$QT_PREFIX${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
+    export PATH="$QT_PREFIX/bin:$PATH"
+fi
+
+# Ninja shipped with the Qt online installer, if it is not in the PATH
+if ! command -v ninja >/dev/null && [ -x "$HOME/Qt/Tools/Ninja/ninja" ]; then
+    export PATH="$HOME/Qt/Tools/Ninja:$PATH"
+fi
+
+# Note: this script must also run with the bash 3.2 shipped with macOS and with
+# BSD tools: no mapfile, no "find -printf" and no empty arrays with "set -u".
+GENERATOR="Unix Makefiles"
 if command -v ninja >/dev/null; then
-    GENERATOR=(-G Ninja)
+    GENERATOR="Ninja"
 fi
 
 # An existing build dir configured with another generator can't be reused
 if [ -f "$BUILD_DIR/CMakeCache.txt" ]; then
     CACHED_GEN="$(sed -n 's/^CMAKE_GENERATOR:INTERNAL=//p' "$BUILD_DIR/CMakeCache.txt")"
-    WANTED_GEN="${GENERATOR[1]:-Unix Makefiles}"
-    if [ "$CACHED_GEN" != "$WANTED_GEN" ]; then
+    if [ "$CACHED_GEN" != "$GENERATOR" ]; then
         echo "INFO: $BUILD_DIR was configured with '$CACHED_GEN', cleaning it."
         CLEAN=true
     fi
@@ -132,21 +167,33 @@ fi
 # ---------------------------------------------------------------------------
 # Test targets to build
 # ---------------------------------------------------------------------------
+ALL_TESTS=""
+for dir in tests/tst_*/; do
+    [ -d "$dir" ] && ALL_TESTS="$ALL_TESTS $(basename "$dir")"
+done
+
+TARGETS=""
 if [ -n "$TEST_REGEX" ]; then
-    mapfile -t TARGETS < <(find tests -mindepth 1 -maxdepth 1 -type d -name 'tst_*' -printf '%f\n' \
-                           | grep -E -- "$TEST_REGEX" | sort || true)
-    [ ${#TARGETS[@]} -gt 0 ] || die "No test matches '$TEST_REGEX'. Available tests:
-$(find tests -mindepth 1 -maxdepth 1 -type d -name 'tst_*' -printf '  %f\n' | sort)"
+    for test in $ALL_TESTS; do
+        if printf '%s\n' "$test" | grep -Eq -- "$TEST_REGEX"; then
+            TARGETS="$TARGETS $test"
+        fi
+    done
+    # shellcheck disable=SC2086 # one test name per line
+    [ -n "$TARGETS" ] || die "No test matches '$TEST_REGEX'. Available tests:
+$(printf '  %s\n' $ALL_TESTS)"
 else
-    TARGETS=(build_tests)
+    TARGETS="build_tests"
 fi
+TARGETS="${TARGETS# }"
 
 echo "------------------------------------------------------------"
 echo "  KLog tests"
 echo "  Repo     : $REPO_ROOT"
 echo "  Build dir: $BUILD_DIR"
 echo "  CMake    : $(cmake --version | head -1)"
-echo "  Generator: ${GENERATOR[1]:-Unix Makefiles}"
+echo "  Generator: $GENERATOR"
+echo "  Qt       : ${QT_PREFIX:-system}"
 echo "  Jobs     : $JOBS"
 echo "  Coverage : $COVERAGE"
 echo "  Tests    : ${TEST_REGEX:-all}"
@@ -161,7 +208,7 @@ if [ "$CLEAN" = true ]; then
 fi
 
 echo "==> Configuring..."
-cmake -S . -B "$BUILD_DIR" "${GENERATOR[@]}" \
+cmake -S . -B "$BUILD_DIR" -G "$GENERATOR" \
     -DCMAKE_BUILD_TYPE=Debug \
     -DBUILD_TESTING=ON \
     -DKLOG_COVERAGE="$COVERAGE"
@@ -170,24 +217,22 @@ cmake -S . -B "$BUILD_DIR" "${GENERATOR[@]}" \
 # Build
 # ---------------------------------------------------------------------------
 echo ""
-echo "==> Building: ${TARGETS[*]}"
-cmake --build "$BUILD_DIR" --target "${TARGETS[@]}" -j "$JOBS"
+echo "==> Building: $TARGETS"
+# shellcheck disable=SC2086 # TARGETS is a list of target names without spaces
+cmake --build "$BUILD_DIR" --target $TARGETS -j "$JOBS"
 
 # ---------------------------------------------------------------------------
 # Run
 # ---------------------------------------------------------------------------
 echo ""
 echo "==> Running tests..."
-CTEST_ARGS=(--test-dir "$BUILD_DIR" --output-on-failure -j "$JOBS")
-if [ -n "$TEST_REGEX" ]; then
-    CTEST_ARGS+=(-R "$TEST_REGEX")
-fi
+CTEST_FILTER="${TEST_REGEX:-.}"
 
 # QT_QPA_PLATFORM is also set per test in CMake; exported here as a fallback
 # so the GUI tests never try to open a display.
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
 
-if ctest "${CTEST_ARGS[@]}"; then
+if ctest --test-dir "$BUILD_DIR" --output-on-failure -j "$JOBS" -R "$CTEST_FILTER"; then
     echo ""
     echo "==> All tests passed."
 else

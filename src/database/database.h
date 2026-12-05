@@ -50,6 +50,7 @@ class DataBase : public QObject
 {
     Q_OBJECT
     friend class tst_DataBase;
+    friend class tst_DataBaseModeSync;
 
 public:
     DataBase(const QString &_parentClass, const QString &_DBName);
