@@ -1010,7 +1010,7 @@ bool DataBase::updateToLatest()
 /*
  * With the DB updates, the function that is called from here should be also updated.
  * The updateXXX are recursive calls that calls the previous one.
- * Update float DBVersionf = 0.031f; in database.h to the latest version!
+ * Update float DBVersionf = 0.032f; in database.h to the latest version!
  * To rebuild the Mode table and add new modes
  */
     //qDebug() << Q_FUNC_INFO << " - Start";
@@ -1021,7 +1021,7 @@ bool DataBase::updateToLatest()
         //return false;
     }
     //qDebug() << Q_FUNC_INFO << " - Let's update!";
-    return updateTo031();
+    return updateTo032();
 }
 
 
@@ -4744,6 +4744,34 @@ bool DataBase::updateTo031()
         return false;
 
     return updateDBVersion(softVersion, "0.031");
+}
+
+bool DataBase::updateTo032()
+{
+    // Updates the DB to 0.032:
+    // Adds the JTTY submode of MFSK, new in ADIF 3.1.8, and splits the
+    // "MFSK128 MFSK128L" entry, that was wrongly stored as one single submode,
+    // into the two real submodes MFSK128 and MFSK128L.
+    // See https://github.com/ea4k/klog/issues/1160
+
+    //qDebug() << Q_FUNC_INFO << " latestRead: " << getDBVersion() ;
+
+    latestReaded = getDBVersion();
+    if (latestReaded >= 0.032f)
+    {
+        //qDebug() << Q_FUNC_INFO << " - I am in 032" ;
+        return true;
+    }
+
+    if (!updateTo031())
+        return false;
+
+    // Now I am in the previous version and I can update the DB.
+
+    if (!updateTheModeTableAndSyncLog())
+        return false;
+
+    return updateDBVersion(softVersion, "0.032");
 }
 
 int DataBase::getNumberOfQsos(const int _logNumber)
