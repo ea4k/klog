@@ -97,8 +97,8 @@ public:
 
     bool unMarkAllQSO();
     bool updateIfNeeded();
-    void backupB4Update();
-    void logBackup();
+    bool backupB4Update();  // true if the DB was upgraded
+    bool logBackup();       // true if the DB was upgraded
     void compress();
 
     QMultiMap<QString, int> fillCountryCodes();
