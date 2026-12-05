@@ -1,4 +1,6 @@
 TBC - 2.6.1
+- Enhancement: Added the JTTY submode of MFSK, new in ADIF 3.1.8. The DB is updated automatically on the next start (Closes #1160)
+- Bugfix: MFSK128 and MFSK128L were defined as one single submode ("MFSK128 MFSK128L"), so neither of them was accepted. They are now two different submodes (Closes #1160)
 - Reject HTML error pages when downloading the country file. (TNX YL3GBC)
 - Do not tell the user TQSL succeeded when it may have failed. (TNX YL3GBC)
 - Refresh the awards panel after a LoTW download. (TNX YL3GBC)

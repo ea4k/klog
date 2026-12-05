@@ -47,6 +47,9 @@ private slots:
     void test_POTA();
     void test_WWFF();
     void test_setPair();
+    void test_modes_data();
+    void test_modes();
+    void test_modeListConsistency();
 
 private:
     Adif *adif;
@@ -140,7 +143,72 @@ struct ADIFField {
     QVERIFY2(pair.value == "O'Brien", "Pair-apostrophe-upper-value");
 }
 
+
+void tst_Adif::test_modes_data()
+{
+    QTest::addColumn<QString>("submode");
+    QTest::addColumn<QString>("mode");
+
+    // ADIF 3.1.5
+    QTest::newRow("FSKH105")        << "FSKH105"        << "HELL";
+    QTest::newRow("FSKH245")        << "FSKH245"        << "HELL";
+    // ADIF 3.1.6
+    QTest::newRow("SCAMP_FAST")     << "SCAMP_FAST"     << "FSK";
+    QTest::newRow("SCAMP_SLOW")     << "SCAMP_SLOW"     << "FSK";
+    QTest::newRow("SCAMP_VSLOW")    << "SCAMP_VSLOW"    << "FSK";
+    QTest::newRow("SCAMP_OO")       << "SCAMP_OO"       << "MTONE";
+    QTest::newRow("SCAMP_OO_SLW")   << "SCAMP_OO_SLW"   << "MTONE";
+    // ADIF 3.1.7
+    QTest::newRow("FT2")            << "FT2"            << "MFSK";
+    QTest::newRow("FREEDATA")       << "FREEDATA"       << "DYNAMIC";
+    QTest::newRow("RIBBIT_PIX")     << "RIBBIT_PIX"     << "OFDM";
+    QTest::newRow("RIBBIT_SMS")     << "RIBBIT_SMS"     << "OFDM";
+    // ADIF 3.1.8
+    QTest::newRow("JTTY")           << "JTTY"           << "MFSK";
+    // MFSK128 & MFSK128L are two different submodes (klog#1160)
+    QTest::newRow("MFSK128")        << "MFSK128"        << "MFSK";
+    QTest::newRow("MFSK128L")       << "MFSK128L"       << "MFSK";
+}
+
+void tst_Adif::test_modes()
+{
+    QFETCH(QString, submode);
+    QFETCH(QString, mode);
+
+    QVERIFY2(adif->isValidMode(mode), qPrintable(mode));
+    QVERIFY2(adif->isValidSubMode(submode), qPrintable(submode));
+    QCOMPARE(adif->getModeFromSubmode(submode), mode);
+}
+
+void tst_Adif::test_modeListConsistency()
+{
+    // The old merged entry must not be accepted anymore (klog#1160)
+    QVERIFY(!adif->isValidSubMode("MFSK128 MFSK128L"));
+
+    // Every submode must belong to one single mode and must not be a mode itself,
+    // otherwise getModeFromSubmode() would return an ambiguous result.
+    QSet<QString> modes;
+    for (const AdifMode &m : adif->getModeList())
+    {
+        QVERIFY2(!modes.contains(m.mode), qPrintable("Duplicated mode: " + m.mode));
+        modes.insert(m.mode);
+    }
+
+    QSet<QString> submodes;
+    for (const AdifMode &m : adif->getModeList())
+    {
+        for (const QString &sub : m.submodes)
+        {
+            QVERIFY2(!sub.trimmed().isEmpty(), qPrintable("Empty submode in " + m.mode));
+            QVERIFY2(sub == sub.trimmed(), qPrintable("Submode with spaces around: " + sub));
+            QVERIFY2(!submodes.contains(sub), qPrintable("Duplicated submode: " + sub));
+            QVERIFY2(!modes.contains(sub), qPrintable("Submode also defined as mode: " + sub));
+            submodes.insert(sub);
+            QCOMPARE(adif->getModeFromSubmode(sub), m.mode);
+        }
+    }
+}
+
 QTEST_APPLESS_MAIN(tst_Adif)
 
 #include "tst_adif.moc"
-
