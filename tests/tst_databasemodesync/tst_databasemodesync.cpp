@@ -49,6 +49,7 @@ private slots:
     void init();
     void test_syncKeepsModesWhenIdsChange();
     void test_syncIgnoresLeftoverModeTemp();
+    void test_updateToLatestFrom031();
     void cleanupTestCase();
 
 private:
@@ -186,6 +187,22 @@ void tst_DataBaseModeSync::test_syncIgnoresLeftoverModeTemp()
     QVERIFY(db->updateTheModeTableAndSyncLog());
     QCOMPARE(qsoModes(), before);
     QCOMPARE(modeRowId("MFSK128 MFSK128L"), -1);
+}
+
+void tst_DataBaseModeSync::test_updateToLatestFrom031()
+{   // The whole upgrade a user runs on start: from a 0.031 DB to the latest version
+    insertQSOs(qsoCount / 4);
+    const QSOModes before = qsoModes();
+
+    QVERIFY(exec("DELETE FROM softwarecontrol"));
+    QVERIFY(exec("INSERT INTO softwarecontrol (dateupgrade, softversion, dbversion) "
+                 "VALUES ('2026-12-01', '2.6', '0.031')"));
+    QCOMPARE(db->getDBVersion(), 0.031f);
+    reverseModeIds();   // The new mode table will have different ids
+
+    QVERIFY(db->updateToLatest());
+    QCOMPARE(db->getDBVersion(), DBVersionf);
+    QCOMPARE(qsoModes(), before);
 }
 
 void tst_DataBaseModeSync::cleanupTestCase()
