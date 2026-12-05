@@ -2447,7 +2447,7 @@ bool DataBase::updateModeIdFromSubModeId()
     // Both modeid and submode point to the mode table, so both have to be remapped whenever
     // that table is rebuilt or they would end up pointing to the wrong mode.
 
-    //qDebug() << Q_FUNC_INFO ;
+   //qDebug() << Q_FUNC_INFO ;
     bool cancel = false;
     bool alreadyCancelled = false;
 
@@ -3111,7 +3111,7 @@ bool DataBase::updateDBVersion(QString _softV, QString _dbV)
 
 bool DataBase::updateTheModeTableAndSyncLog()
 {
-    //qDebug() << Q_FUNC_INFO << " - Start";
+   //qDebug() << Q_FUNC_INFO << " - Start";
     QSqlQuery query;
 
     // A previous update that was interrupted (e.g. by an older KLog version) may have left
@@ -3133,7 +3133,7 @@ bool DataBase::updateTheModeTableAndSyncLog()
     bool sqlOK = execQuery(Q_FUNC_INFO, "DROP TABLE mode");
     if (sqlOK)
     {
-             //qDebug() << Q_FUNC_INFO << "  - - OK - mode was dropped" ;
+       //qDebug() << Q_FUNC_INFO << "  - - OK - mode was dropped" ;
         sqlOK = execQuery(Q_FUNC_INFO, "ALTER TABLE modetemp RENAME TO mode");
         if (!sqlOK)
         {
@@ -3144,11 +3144,11 @@ bool DataBase::updateTheModeTableAndSyncLog()
     else
     {
         queryErrorManagement(Q_FUNC_INFO, query.lastError().databaseText(), query.lastError().text(), query.lastQuery());
-            //qDebug() << Q_FUNC_INFO << "  -- ERROR - modetemp not dropped" ;
+       //qDebug() << Q_FUNC_INFO << "  -- ERROR - modetemp not dropped" ;
        // emit debugLog(Q_FUNC_INFO, "2", 7);
         return false;
     }
-         //qDebug() << Q_FUNC_INFO << "  - END";
+   //qDebug() << Q_FUNC_INFO << "  - END";
     //return true;
 }
 
@@ -4775,7 +4775,7 @@ bool DataBase::updateTo032()
     // into the two real submodes MFSK128 and MFSK128L.
     // See https://github.com/ea4k/klog/issues/1160
 
-    //qDebug() << Q_FUNC_INFO << " latestRead: " << getDBVersion() ;
+   //qDebug() << Q_FUNC_INFO << " latestRead: " << getDBVersion() ;
 
     latestReaded = getDBVersion();
     if (latestReaded >= 0.032f)
