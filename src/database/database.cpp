@@ -919,7 +919,14 @@ bool DataBase::updateIfNeeded()
         {
             case QMessageBox::Apply:
             // Save was clicked
-                backupB4Update();
+                if (!backupB4Update())
+                {   // Never fail silently: the user would be asked again on every start
+                    qWarning() << Q_FUNC_INFO << "The DB upgrade failed. DB version:" << getDBVersion() << "Expected:" << dbVersion;
+                    QMessageBox::critical(nullptr, QObject::tr("KLog"),
+                        QObject::tr("The KLog DB could not be upgraded (current version: %1, expected: %2).").arg(getDBVersion()).arg(dbVersion)
+                        + "\n\n" + QObject::tr("KLog may not work properly. Please report it, including the messages that KLog shows when it is started from a terminal."));
+                    return false;
+                }
             break;
             case QMessageBox::Discard:
             // Discard was clicked
@@ -937,7 +944,7 @@ bool DataBase::updateIfNeeded()
     return true;
 }
 
-void DataBase::backupB4Update()
+bool DataBase::backupB4Update()
 {
     //qDebug() << Q_FUNC_INFO << " - Start" ;
     QMessageBox msgBox;
@@ -957,17 +964,18 @@ void DataBase::backupB4Update()
     {
         case QMessageBox::Yes:
         // Save was clicked
-            logBackup();
-        break;
+            return logBackup();
         case QMessageBox::No:
         // NO backup was selected
-            updateToLatest();
-        break;
+            return updateToLatest();
+        default:
+        // The dialog was closed without answering: nothing was done
+            qWarning() << Q_FUNC_INFO << "Backup dialog closed without an answer:" << ret;
+            return false;
     }
-    //qDebug() << Q_FUNC_INFO << " - END" ;
 }
 
-void DataBase::logBackup()
+bool DataBase::logBackup()
 {
     //qDebug() << Q_FUNC_INFO << " - Start" ;
 
@@ -989,7 +997,7 @@ void DataBase::logBackup()
         msgBox.setIcon(QMessageBox::Information);
         msgBox.raise();
         msgBox.exec();
-        updateToLatest();
+        return updateToLatest();
     }
     else
     {
@@ -999,10 +1007,8 @@ void DataBase::logBackup()
         msgBox.setIcon(QMessageBox::Warning);
         msgBox.raise();
         msgBox.exec();
-        updateIfNeeded();
+        return updateIfNeeded();
     }
-
-    //qDebug() << Q_FUNC_INFO << " - END" ;
 }
 
 bool DataBase::updateToLatest()
@@ -4843,10 +4849,9 @@ bool DataBase::rollbackTransaction()
 
 void DataBase::queryErrorManagement(const QString &_functionFailed, const QString &errorCodeS, const QString &_nativeError, const QString &_failedQuery)
 {
-    Q_UNUSED(_functionFailed);
-    Q_UNUSED(errorCodeS);
-    Q_UNUSED(_nativeError);
-    Q_UNUSED(_failedQuery);
+    // Errors must not be silently discarded: at least they are shown in the console
+    qWarning().noquote() << "KLog DB error in" << _functionFailed << "-" << _nativeError
+                         << "(" << errorCodeS << ") - Query:" << _failedQuery;
     //qDebug() << Q_FUNC_INFO << ": constrid    : " << QString::number(constrid) ;
     //qDebug() << Q_FUNC_INFO << ": Function    : " << _functionFailed ;
     //qDebug() << Q_FUNC_INFO << ": Native      : " << _nativeError ;
