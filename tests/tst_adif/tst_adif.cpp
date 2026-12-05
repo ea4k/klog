@@ -49,6 +49,7 @@ private slots:
     void test_setPair();
     void test_modes_data();
     void test_modes();
+    void test_modeListMatchesADIF();
     void test_modeListConsistency();
 
 private:
@@ -144,40 +145,140 @@ struct ADIFField {
 }
 
 
+// Mode / Submode enumeration of ADIF 3.1.8, transcribed from the specification:
+// https://www.adif.org/318/ADIF_318.htm#Mode_Enumeration
+// It is kept here, independently from Adif::setModes(), so the tests catch any
+// mode or submode missing, misspelled or added by mistake in KLog.
+// Import-only (deprecated) modes are not included as KLog must not export them.
+// When a new ADIF version is released, update this table first.
+static const QList<QPair<QString, QStringList>> &adifSpecModes()
+{
+    static const QList<QPair<QString, QStringList>> modes = {
+        {"AM", {}},
+        {"ARDOP", {}},
+        {"ATV", {}},
+        {"CHIP", {"CHIP64", "CHIP128"}},
+        {"CLO", {}},
+        {"CONTESTI", {}},
+        {"CW", {"PCW"}},
+        {"DIGITALVOICE", {"C4FM", "DMR", "DSTAR", "FREEDV", "M17"}},
+        {"DOMINO", {"DOM-M", "DOM4", "DOM5", "DOM8", "DOM11", "DOM16", "DOM22", "DOM44", "DOM88",
+                    "DOMINOEX", "DOMINOF"}},
+        {"DYNAMIC", {"FREEDATA", "VARA HF", "VARA SATELLITE", "VARA FM 1200", "VARA FM 9600"}},
+        {"FAX", {}},
+        {"FM", {}},
+        {"FSK441", {}},
+        {"FSK", {"SCAMP_FAST", "SCAMP_SLOW", "SCAMP_VSLOW"}},
+        {"FT8", {}},
+        {"HELL", {"FMHELL", "FSKH105", "FSKH245", "FSKHELL", "HELL80", "HELLX5", "HELLX9", "HFSK",
+                  "PSKHELL", "SLOWHELL"}},
+        {"ISCAT", {"ISCAT-A", "ISCAT-B"}},
+        {"JT4", {"JT4A", "JT4B", "JT4C", "JT4D", "JT4E", "JT4F", "JT4G"}},
+        {"JT6M", {}},
+        {"JT9", {"JT9-1", "JT9-2", "JT9-5", "JT9-10", "JT9-30", "JT9A", "JT9B", "JT9C", "JT9D", "JT9E",
+                 "JT9E FAST", "JT9F", "JT9F FAST", "JT9G", "JT9G FAST", "JT9H", "JT9H FAST"}},
+        {"JT44", {}},
+        {"JT65", {"JT65A", "JT65B", "JT65B2", "JT65C", "JT65C2"}},
+        // The spec lists "MFSK128 MFSK128L" without a comma: they are two submodes (klog#1160)
+        {"MFSK", {"FSQCALL", "FST4", "FST4W", "FT2", "FT4", "JS8", "JTMS", "JTTY", "MFSK4", "MFSK8",
+                  "MFSK11", "MFSK16", "MFSK22", "MFSK31", "MFSK32", "MFSK64", "MFSK64L", "MFSK128",
+                  "MFSK128L", "Q65"}},
+        {"MSK144", {}},
+        {"MTONE", {"SCAMP_OO", "SCAMP_OO_SLW"}},
+        {"MT63", {}},
+        {"OFDM", {"RIBBIT_PIX", "RIBBIT_SMS"}},
+        {"OLIVIA", {"OLIVIA 4/125", "OLIVIA 4/250", "OLIVIA 8/250", "OLIVIA 8/500", "OLIVIA 16/500",
+                    "OLIVIA 16/1000", "OLIVIA 32/1000"}},
+        {"OPERA", {"OPERA-BEACON", "OPERA-QSO"}},
+        {"PAC", {"PAC2", "PAC3", "PAC4"}},
+        {"PAX", {"PAX2"}},
+        {"PKT", {}},
+        {"PSK", {"8PSK125", "8PSK125F", "8PSK125FL", "8PSK250", "8PSK250F", "8PSK250FL", "8PSK500",
+                 "8PSK500F", "8PSK1000", "8PSK1000F", "8PSK1200F", "FSK31", "PSK10", "PSK31", "PSK63",
+                 "PSK63F", "PSK63RC4", "PSK63RC5", "PSK63RC10", "PSK63RC20", "PSK63RC32", "PSK125",
+                 "PSK125C12", "PSK125R", "PSK125RC10", "PSK125RC12", "PSK125RC16", "PSK125RC4",
+                 "PSK125RC5", "PSK250", "PSK250C6", "PSK250R", "PSK250RC2", "PSK250RC3", "PSK250RC5",
+                 "PSK250RC6", "PSK250RC7", "PSK500", "PSK500C2", "PSK500C4", "PSK500R", "PSK500RC2",
+                 "PSK500RC3", "PSK500RC4", "PSK800C2", "PSK800RC2", "PSK1000", "PSK1000C2", "PSK1000R",
+                 "PSK1000RC2", "PSKAM10", "PSKAM31", "PSKAM50", "PSKFEC31", "QPSK31", "QPSK63",
+                 "QPSK125", "QPSK250", "QPSK500", "SIM31"}},
+        {"PSK2K", {}},
+        {"Q15", {}},
+        {"QRA64", {"QRA64A", "QRA64B", "QRA64C", "QRA64D", "QRA64E"}},
+        {"ROS", {"ROS-EME", "ROS-HF", "ROS-MF"}},
+        {"RTTY", {"ASCI"}},
+        {"RTTYM", {}},
+        {"SSB", {"LSB", "USB"}},
+        {"SSTV", {}},
+        {"T10", {}},
+        {"THOR", {"THOR-M", "THOR4", "THOR5", "THOR8", "THOR11", "THOR16", "THOR22", "THOR25X4",
+                  "THOR50X1", "THOR50X2", "THOR100"}},
+        {"THRB", {"THRBX", "THRBX1", "THRBX2", "THRBX4", "THROB1", "THROB2", "THROB4"}},
+        {"TOR", {"AMTORFEC", "GTOR", "NAVTEX", "SITORB"}},
+        {"V4", {}},
+        {"VOI", {}},
+        {"WINMOR", {}},
+        {"WSPR", {}}
+    };
+    return modes;
+}
+
 void tst_Adif::test_modes_data()
 {
-    QTest::addColumn<QString>("submode");
     QTest::addColumn<QString>("mode");
+    QTest::addColumn<QStringList>("submodes");
 
-    // ADIF 3.1.5
-    QTest::newRow("FSKH105")        << "FSKH105"        << "HELL";
-    QTest::newRow("FSKH245")        << "FSKH245"        << "HELL";
-    // ADIF 3.1.6
-    QTest::newRow("SCAMP_FAST")     << "SCAMP_FAST"     << "FSK";
-    QTest::newRow("SCAMP_SLOW")     << "SCAMP_SLOW"     << "FSK";
-    QTest::newRow("SCAMP_VSLOW")    << "SCAMP_VSLOW"    << "FSK";
-    QTest::newRow("SCAMP_OO")       << "SCAMP_OO"       << "MTONE";
-    QTest::newRow("SCAMP_OO_SLW")   << "SCAMP_OO_SLW"   << "MTONE";
-    // ADIF 3.1.7
-    QTest::newRow("FT2")            << "FT2"            << "MFSK";
-    QTest::newRow("FREEDATA")       << "FREEDATA"       << "DYNAMIC";
-    QTest::newRow("RIBBIT_PIX")     << "RIBBIT_PIX"     << "OFDM";
-    QTest::newRow("RIBBIT_SMS")     << "RIBBIT_SMS"     << "OFDM";
-    // ADIF 3.1.8
-    QTest::newRow("JTTY")           << "JTTY"           << "MFSK";
-    // MFSK128 & MFSK128L are two different submodes (klog#1160)
-    QTest::newRow("MFSK128")        << "MFSK128"        << "MFSK";
-    QTest::newRow("MFSK128L")       << "MFSK128L"       << "MFSK";
+    for (const auto &m : adifSpecModes())
+        QTest::newRow(qPrintable(m.first)) << m.first << m.second;
 }
 
 void tst_Adif::test_modes()
 {
-    QFETCH(QString, submode);
+    // Every ADIF mode and all of its submodes are supported, nothing more, nothing less
     QFETCH(QString, mode);
+    QFETCH(QStringList, submodes);
 
-    QVERIFY2(adif->isValidMode(mode), qPrintable(mode));
-    QVERIFY2(adif->isValidSubMode(submode), qPrintable(submode));
-    QCOMPARE(adif->getModeFromSubmode(submode), mode);
+    QVERIFY2(adif->isValidMode(mode), qPrintable("Missing mode: " + mode));
+    // The parent mode is also accepted as submode and maps to itself
+    QVERIFY2(adif->isValidSubMode(mode), qPrintable(mode));
+    QCOMPARE(adif->getModeFromSubmode(mode), mode);
+
+    for (const QString &sub : submodes)
+    {
+        QVERIFY2(adif->isValidSubMode(sub), qPrintable("Missing submode: " + mode + "/" + sub));
+        QVERIFY2(!adif->isValidMode(sub), qPrintable("Submode defined as mode: " + sub));
+        QCOMPARE(adif->getModeFromSubmode(sub), mode);
+    }
+
+    // No extra submodes in KLog for this mode
+    for (const AdifMode &m : adif->getModeList())
+    {
+        if (m.mode != mode)
+            continue;
+        QStringList klogSubs = m.submodes;
+        QStringList specSubs = submodes;
+        klogSubs.sort();
+        specSubs.sort();
+        QCOMPARE(klogSubs, specSubs);
+    }
+}
+
+void tst_Adif::test_modeListMatchesADIF()
+{
+    // KLog must not define any mode that is not in the ADIF spec
+    QSet<QString> specModes;
+    for (const auto &m : adifSpecModes())
+        specModes.insert(m.first);
+
+    for (const AdifMode &m : adif->getModeList())
+        QVERIFY2(specModes.contains(m.mode), qPrintable("Mode not in ADIF: " + m.mode));
+
+    QCOMPARE(adif->getModeList().size(), adifSpecModes().size());
+
+    // Unknown values are rejected
+    QVERIFY(!adif->isValidMode("NOTAMODE"));
+    QVERIFY(!adif->isValidSubMode("NOTASUBMODE"));
+    QVERIFY(adif->getModeFromSubmode("NOTASUBMODE").isEmpty());
 }
 
 void tst_Adif::test_modeListConsistency()
