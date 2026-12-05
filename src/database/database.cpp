@@ -2529,8 +2529,16 @@ bool DataBase::updateModeIdFromSubModeId()
     // If a transaction is already open, the caller owns it and commits / rolls it back.
     const bool ownTransaction = beginTransaction();
 
-    QSqlQuery update;
-    update.prepare("UPDATE log SET modeid = :modeid, submode = :submode WHERE id = :id");
+    // The new ids are first stored as negative numbers and made positive at the end.
+    // log has a UNIQUE constraint on (call, qso_date, bandid, modeid|submode, lognumber):
+    // updating the QSOs one by one, a QSO may temporarily get the id that another QSO
+    // with the same call/date/band still has (e.g. CW gets the old id of SSB), even if
+    // there is no duplicate once all of them are updated. Negative ids never collide
+    // with the current ones. (Foreign keys are not enforced: PRAGMA foreign_keys is off.)
+    QSqlQuery updateModeAndSubMode;
+    updateModeAndSubMode.prepare("UPDATE log SET modeid = :modeid, submode = :submode WHERE id = :id");
+    QSqlQuery updateMode;
+    updateMode.prepare("UPDATE log SET modeid = :modeid WHERE id = :id");
 
     for (const QSOModeIds &qso : std::as_const(qsoModes))
     {
@@ -2572,8 +2580,11 @@ bool DataBase::updateModeIdFromSubModeId()
             continue;
         }
 
-        update.bindValue(":modeid", newModeId);                                                                         // STEP-4
-        update.bindValue(":submode", newSubModeId > 0 ? newSubModeId : qso.subModeId);
+        // If the submode is not found in the new mode table, it is left as it is
+        QSqlQuery &update = (newSubModeId > 0) ? updateModeAndSubMode : updateMode;                                    // STEP-4
+        update.bindValue(":modeid", -newModeId);
+        if (newSubModeId > 0)
+            update.bindValue(":submode", -newSubModeId);
         update.bindValue(":id", qso.id);
         if (!update.exec())
         {
@@ -2582,6 +2593,15 @@ bool DataBase::updateModeIdFromSubModeId()
                 rollbackTransaction();
             return false;
         }
+    }
+
+    // Now that every QSO has its new ids, make them positive. submode is a VARCHAR column.
+    if (!execQuery(Q_FUNC_INFO, "UPDATE log SET modeid = -modeid WHERE modeid < 0") ||
+        !execQuery(Q_FUNC_INFO, "UPDATE log SET submode = -CAST(submode AS INTEGER) WHERE CAST(submode AS INTEGER) < 0"))
+    {
+        if (ownTransaction)
+            rollbackTransaction();
+        return false;
     }
 
     if (ownTransaction && !commitTransaction())

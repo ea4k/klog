@@ -49,6 +49,7 @@ private slots:
     void init();
     void test_syncKeepsModesWhenIdsChange();
     void test_syncIgnoresLeftoverModeTemp();
+    void test_syncSwappedIdsSameCallDateBand();
     void test_updateToLatestFrom031();
     void cleanupTestCase();
 
@@ -203,6 +204,44 @@ void tst_DataBaseModeSync::test_updateToLatestFrom031()
     QVERIFY(db->updateToLatest());
     QCOMPARE(db->getDBVersion(), DBVersionf);
     QCOMPARE(qsoModes(), before);
+}
+
+void tst_DataBaseModeSync::test_syncSwappedIdsSameCallDateBand()
+{   // Two QSOs with the same call, date, band and log in different modes. log has a UNIQUE
+    // constraint on (call, qso_date, bandid, modeid|submode, lognumber) and the rebuild swaps
+    // the ids of both modes: updating the QSOs one by one, the first one gets the id the
+    // second one still has, which used to fail with "UNIQUE constraint failed" (DB 0.029).
+    const int cw = modeRowId("CW");
+    const int ft8 = modeRowId("FT8");
+    QVERIFY(cw > 0 && ft8 > 0);
+    QVERIFY(exec(QString("UPDATE mode SET id = -1 WHERE id = %1").arg(cw)));
+    QVERIFY(exec(QString("UPDATE mode SET id = %1 WHERE id = %2").arg(cw).arg(ft8)));
+    QVERIFY(exec(QString("UPDATE mode SET id = %1 WHERE id = -1").arg(ft8)));
+
+    QSqlQuery insert;
+    QVERIFY(insert.prepare("INSERT INTO log (qso_date, call, bandid, modeid, submode, lognumber) "
+                           "VALUES ('2026-12-05 10:00:00', 'EA4K', 1, :id, :id2, 1)"));
+    for (const QString &mode : {QString("CW"), QString("FT8")})
+    {
+        insert.bindValue(":id", modeRowId(mode));
+        insert.bindValue(":id2", modeRowId(mode));
+        QVERIFY2(insert.exec(), qPrintable(insert.lastError().text()));
+    }
+    // And one QSO whose submode was never set (NULL)
+    QVERIFY(exec(QString("INSERT INTO log (qso_date, call, bandid, modeid, submode, lognumber) "
+                         "VALUES ('2026-12-05 11:00:00', 'EA4K', 1, %1, NULL, 1)").arg(modeRowId("CW"))));
+
+    QVERIFY(db->updateTheModeTableAndSyncLog());
+
+    const QSOModes after = qsoModes();
+    QCOMPARE(after.size(), 3);
+    QCOMPARE(after.at(0), qMakePair(QString("CW"), QString("CW")));
+    QCOMPARE(after.at(1), qMakePair(QString("FT8"), QString("FT8")));
+    // QSOs older than the submode column fall back to their mode (as updateTo029() does)
+    QCOMPARE(after.at(2), qMakePair(QString("CW"), QString("CW")));
+    QSqlQuery negatives("SELECT COUNT(*) FROM log WHERE modeid < 0 OR CAST(submode AS INTEGER) < 0");
+    QVERIFY(negatives.next());
+    QCOMPARE(negatives.value(0).toInt(), 0);
 }
 
 void tst_DataBaseModeSync::cleanupTestCase()
