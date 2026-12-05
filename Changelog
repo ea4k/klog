@@ -1,4 +1,5 @@
 TBC - 2.6.1
+- Bugfix: Upgrading the DB to 0.032 could loop forever while "Updating mode information..." and assign wrong modes to the QSOs. The log was updated while it was still being read; it is now read first and updated in one transaction (all or nothing).
 - Enhancement: Added the JTTY submode of MFSK, new in ADIF 3.1.8. The DB is updated automatically on the next start (Closes #1160)
 - Bugfix: MFSK128 and MFSK128L were defined as one single submode ("MFSK128 MFSK128L"), so neither of them was accepted. They are now two different submodes (Closes #1160)
 - Reject HTML error pages when downloading the country file. (TNX YL3GBC)
