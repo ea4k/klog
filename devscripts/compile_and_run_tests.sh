@@ -114,16 +114,17 @@ REPO_ROOT="$PWD"
 command -v cmake >/dev/null || die "cmake not found"
 command -v ctest >/dev/null || die "ctest not found"
 
-GENERATOR=()
+# Note: this script must also run with the bash 3.2 shipped with macOS and with
+# BSD tools: no mapfile, no "find -printf" and no empty arrays with "set -u".
+GENERATOR="Unix Makefiles"
 if command -v ninja >/dev/null; then
-    GENERATOR=(-G Ninja)
+    GENERATOR="Ninja"
 fi
 
 # An existing build dir configured with another generator can't be reused
 if [ -f "$BUILD_DIR/CMakeCache.txt" ]; then
     CACHED_GEN="$(sed -n 's/^CMAKE_GENERATOR:INTERNAL=//p' "$BUILD_DIR/CMakeCache.txt")"
-    WANTED_GEN="${GENERATOR[1]:-Unix Makefiles}"
-    if [ "$CACHED_GEN" != "$WANTED_GEN" ]; then
+    if [ "$CACHED_GEN" != "$GENERATOR" ]; then
         echo "INFO: $BUILD_DIR was configured with '$CACHED_GEN', cleaning it."
         CLEAN=true
     fi
@@ -132,21 +133,32 @@ fi
 # ---------------------------------------------------------------------------
 # Test targets to build
 # ---------------------------------------------------------------------------
+ALL_TESTS=""
+for dir in tests/tst_*/; do
+    [ -d "$dir" ] && ALL_TESTS="$ALL_TESTS $(basename "$dir")"
+done
+
+TARGETS=""
 if [ -n "$TEST_REGEX" ]; then
-    mapfile -t TARGETS < <(find tests -mindepth 1 -maxdepth 1 -type d -name 'tst_*' -printf '%f\n' \
-                           | grep -E -- "$TEST_REGEX" | sort || true)
-    [ ${#TARGETS[@]} -gt 0 ] || die "No test matches '$TEST_REGEX'. Available tests:
-$(find tests -mindepth 1 -maxdepth 1 -type d -name 'tst_*' -printf '  %f\n' | sort)"
+    for test in $ALL_TESTS; do
+        if printf '%s\n' "$test" | grep -Eq -- "$TEST_REGEX"; then
+            TARGETS="$TARGETS $test"
+        fi
+    done
+    # shellcheck disable=SC2086 # one test name per line
+    [ -n "$TARGETS" ] || die "No test matches '$TEST_REGEX'. Available tests:
+$(printf '  %s\n' $ALL_TESTS)"
 else
-    TARGETS=(build_tests)
+    TARGETS="build_tests"
 fi
+TARGETS="${TARGETS# }"
 
 echo "------------------------------------------------------------"
 echo "  KLog tests"
 echo "  Repo     : $REPO_ROOT"
 echo "  Build dir: $BUILD_DIR"
 echo "  CMake    : $(cmake --version | head -1)"
-echo "  Generator: ${GENERATOR[1]:-Unix Makefiles}"
+echo "  Generator: $GENERATOR"
 echo "  Jobs     : $JOBS"
 echo "  Coverage : $COVERAGE"
 echo "  Tests    : ${TEST_REGEX:-all}"
@@ -161,7 +173,7 @@ if [ "$CLEAN" = true ]; then
 fi
 
 echo "==> Configuring..."
-cmake -S . -B "$BUILD_DIR" "${GENERATOR[@]}" \
+cmake -S . -B "$BUILD_DIR" -G "$GENERATOR" \
     -DCMAKE_BUILD_TYPE=Debug \
     -DBUILD_TESTING=ON \
     -DKLOG_COVERAGE="$COVERAGE"
@@ -170,24 +182,22 @@ cmake -S . -B "$BUILD_DIR" "${GENERATOR[@]}" \
 # Build
 # ---------------------------------------------------------------------------
 echo ""
-echo "==> Building: ${TARGETS[*]}"
-cmake --build "$BUILD_DIR" --target "${TARGETS[@]}" -j "$JOBS"
+echo "==> Building: $TARGETS"
+# shellcheck disable=SC2086 # TARGETS is a list of target names without spaces
+cmake --build "$BUILD_DIR" --target $TARGETS -j "$JOBS"
 
 # ---------------------------------------------------------------------------
 # Run
 # ---------------------------------------------------------------------------
 echo ""
 echo "==> Running tests..."
-CTEST_ARGS=(--test-dir "$BUILD_DIR" --output-on-failure -j "$JOBS")
-if [ -n "$TEST_REGEX" ]; then
-    CTEST_ARGS+=(-R "$TEST_REGEX")
-fi
+CTEST_FILTER="${TEST_REGEX:-.}"
 
 # QT_QPA_PLATFORM is also set per test in CMake; exported here as a fallback
 # so the GUI tests never try to open a display.
 export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
 
-if ctest "${CTEST_ARGS[@]}"; then
+if ctest --test-dir "$BUILD_DIR" --output-on-failure -j "$JOBS" -R "$CTEST_FILTER"; then
     echo ""
     echo "==> All tests passed."
 else
