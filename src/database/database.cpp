@@ -432,7 +432,13 @@ bool DataBase::recreateTableLog()
         return false;
     }
     //qDebug() << Q_FUNC_INFO << " - 50";
-    return execQuery(Q_FUNC_INFO, "ALTER TABLE logtemp RENAME TO log");
+    if (!execQuery(Q_FUNC_INFO, "ALTER TABLE logtemp RENAME TO log"))
+    {
+        return false;
+    }
+    // logtemp was created without indexes (see createTableLog()); now that it is "log",
+    // give it the same ones a freshly created "log" table would have.
+    return createLogIndexes();
 }
 
 bool DataBase::createTableLog(bool temp)
@@ -564,7 +570,7 @@ bool DataBase::createTableLog(bool temp)
              "qsl_rcvd_via VARCHAR(1), "
              "qsl_sent_via VARCHAR(1), "
              "qsl_via VARCHAR, "
-             "qso_complete INTEGER, "
+             "qso_complete VARCHAR(3), "  // ADIF value: Y, N, NIL or ?
              "qso_random INTEGER, "
              "qth VARCHAR, "
              "region VARCHAR, "
@@ -598,7 +604,10 @@ bool DataBase::createTableLog(bool temp)
              "marked VARCHAR(1), "
              "lognumber INTEGER NOT NULL, "
 
-             "UNIQUE (call, qso_date, bandid, modeid, lognumber), "
+             // Keyed on submode (the specific submode worked, e.g. FT4), not modeid (the ADIF
+             // parent mode, e.g. MFSK): modeid is shared by every submode of the same ADIF
+             // family, so keying on it collapses genuinely different QSOs (see issue #1119).
+             "UNIQUE (call, qso_date, bandid, submode, lognumber), "
              "FOREIGN KEY (qsl_rcvd_via) REFERENCES qsl_via_enumeration, "
              "FOREIGN KEY (qsl_sent_via) REFERENCES qsl_via_enumeration, "
              "FOREIGN KEY (qsl_rcvd) REFERENCES qsl_rec_status, "
@@ -626,6 +635,15 @@ bool DataBase::createTableLog(bool temp)
     if (execQuery(Q_FUNC_INFO, stringQuery))
     {
         //qDebug() << Q_FUNC_INFO << ": Query OK";
+        // Only index the final "log" table, not the short-lived "logtemp" migration
+        // scratch table used by recreateTableLog(): indexes slow down its bulk INSERT
+        // for no benefit, and recreateTableLog() creates them itself after the rename
+        // (see createLogIndexes()), once "logtemp" has actually become "log".
+        if (temp && !createLogIndexes())
+        {
+            logEvent(Q_FUNC_INFO, "END-3", Debug);
+            return false;
+        }
         logEvent(Q_FUNC_INFO, "END-1", Debug);
         return true;
     }
@@ -635,6 +653,29 @@ bool DataBase::createTableLog(bool temp)
         logEvent(Q_FUNC_INFO, "END-2", Debug);
         return false;
     }
+}
+
+bool DataBase::createLogIndexes()
+{
+    // bandid/modeid/submode/lognumber back every "active bands/modes in this log" query
+    // (getBandsInLog, getModesInLog, getSubModesInLog) and the duplicate-QSO lookups --
+    // without an index each of those is a full table scan, and they run repeatedly (e.g.
+    // every time the Settings dialog opens or closes). IF NOT EXISTS: this runs both
+    // right after a fresh "log" table is created and after recreateTableLog() rebuilds
+    // it, and by design always targets the literal "log" name, never "logtemp", so a
+    // pre-existing index here just means an earlier call already did the job.
+    const QStringList indexQueries = {
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_log_bandid ON log (bandid)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_log_modeid ON log (modeid)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_log_submode ON log (submode)"),
+        QStringLiteral("CREATE INDEX IF NOT EXISTS idx_log_lognumber ON log (lognumber)")
+    };
+    for (const QString &indexQuery : indexQueries)
+    {
+        if (!execQuery(Q_FUNC_INFO, indexQuery))
+            return false;
+    }
+    return true;
 }
 
 bool DataBase::createDataBase()
@@ -878,7 +919,14 @@ bool DataBase::updateIfNeeded()
         {
             case QMessageBox::Apply:
             // Save was clicked
-                backupB4Update();
+                if (!backupB4Update())
+                {   // Never fail silently: the user would be asked again on every start
+                    qWarning() << Q_FUNC_INFO << "The DB upgrade failed. DB version:" << getDBVersion() << "Expected:" << dbVersion;
+                    QMessageBox::critical(nullptr, QObject::tr("KLog"),
+                        QObject::tr("The KLog DB could not be upgraded (current version: %1, expected: %2).").arg(getDBVersion()).arg(dbVersion)
+                        + "\n\n" + QObject::tr("KLog may not work properly. Please report it, including the messages that KLog shows when it is started from a terminal."));
+                    return false;
+                }
             break;
             case QMessageBox::Discard:
             // Discard was clicked
@@ -896,7 +944,7 @@ bool DataBase::updateIfNeeded()
     return true;
 }
 
-void DataBase::backupB4Update()
+bool DataBase::backupB4Update()
 {
     //qDebug() << Q_FUNC_INFO << " - Start" ;
     QMessageBox msgBox;
@@ -916,17 +964,18 @@ void DataBase::backupB4Update()
     {
         case QMessageBox::Yes:
         // Save was clicked
-            logBackup();
-        break;
+            return logBackup();
         case QMessageBox::No:
         // NO backup was selected
-            updateToLatest();
-        break;
+            return updateToLatest();
+        default:
+        // The dialog was closed without answering: nothing was done
+            qWarning() << Q_FUNC_INFO << "Backup dialog closed without an answer:" << ret;
+            return false;
     }
-    //qDebug() << Q_FUNC_INFO << " - END" ;
 }
 
-void DataBase::logBackup()
+bool DataBase::logBackup()
 {
     //qDebug() << Q_FUNC_INFO << " - Start" ;
 
@@ -948,7 +997,7 @@ void DataBase::logBackup()
         msgBox.setIcon(QMessageBox::Information);
         msgBox.raise();
         msgBox.exec();
-        updateToLatest();
+        return updateToLatest();
     }
     else
     {
@@ -958,10 +1007,8 @@ void DataBase::logBackup()
         msgBox.setIcon(QMessageBox::Warning);
         msgBox.raise();
         msgBox.exec();
-        updateIfNeeded();
+        return updateIfNeeded();
     }
-
-    //qDebug() << Q_FUNC_INFO << " - END" ;
 }
 
 bool DataBase::updateToLatest()
@@ -969,7 +1016,7 @@ bool DataBase::updateToLatest()
 /*
  * With the DB updates, the function that is called from here should be also updated.
  * The updateXXX are recursive calls that calls the previous one.
- * Update float DBVersionf = 0.029f; in database.h to the latest version!
+ * Update float DBVersionf = 0.032f; in database.h to the latest version!
  * To rebuild the Mode table and add new modes
  */
     //qDebug() << Q_FUNC_INFO << " - Start";
@@ -980,7 +1027,7 @@ bool DataBase::updateToLatest()
         //return false;
     }
     //qDebug() << Q_FUNC_INFO << " - Let's update!";
-    return updateTo029();
+    return updateTo032();
 }
 
 
@@ -2400,14 +2447,9 @@ bool DataBase::updateModeIdFromSubModeId()
     // Both modeid and submode point to the mode table, so both have to be remapped whenever
     // that table is rebuilt or they would end up pointing to the wrong mode.
 
-    //qDebug() << Q_FUNC_INFO ;
+   //qDebug() << Q_FUNC_INFO ;
     bool cancel = false;
     bool alreadyCancelled = false;
-    QString modetxt = QString();
-    QString sq = QString();
-    bool sqlOk3 = false;
-    int modeFound = -1;
-    int id = -1;
 
     int qsos;
     int i = 0;
@@ -2463,101 +2505,113 @@ bool DataBase::updateModeIdFromSubModeId()
     while (qNewMode.next())
         newModeIDs.insert(qNewMode.value(0).toString(), qNewMode.value(1).toInt());
 
-    sqlOk = query.exec("SELECT modeid, id, submode FROM log ORDER BY modeid");                                          // STEP-1
+    // STEP-1: Read all the QSOs first and update them afterwards.
+    // The log must NOT be updated while a SELECT on it is still being read: SQLite does not
+    // define the result of that. Since DB 0.031 log.modeid is indexed (idx_log_modeid) and
+    // SQLite walks that index for "ORDER BY modeid", so every QSO whose modeid grows is found
+    // again further on, remapped again with the old ids... forever, corrupting its mode.
+    struct QSOModeIds { int id; int modeId; int subModeId; };
+    QList<QSOModeIds> qsoModes;
+    qsoModes.reserve(qsos);
 
-    if (sqlOk)
-    {
-        while (query.next())
-        {
-            modetxt = QString();
-            modeFound = -1;
-
-            if (query.isValid())
-            {
-                i++;
-
-                if (( (i % step )== 0) )
-                { // To update the speed I will only show the progress once each X QSOs
-                    aux = QObject::tr("Updating mode information...") + "\n" + QObject::tr("QSO: ")  + QString::number(i) + "/" + QString::number(qsos);
-                    progress.setLabelText(aux);
-                    progress.setValue(i);
-                }
-
-                modeFound = (query.value(0)).toInt();
-                id = (query.value(1)).toInt();
-                const int oldSubModeId = (query.value(2)).toInt();
-                     //qDebug() << Q_FUNC_INFO << ": (STEP-1) modeFound (numb): " << QString::number(modeFound) ;
-                modetxt = oldIdToSubmode.value(modeFound);                                                              // STEP-2
-
-                     //qDebug() << Q_FUNC_INFO << ": (STEP-2) mode found (txt): " << modetxt ;
-
-                // log.submode is remapped together with log.modeid: both are ids of the mode
-                // table and would dangle otherwise. QSOs older than the submode column fall
-                // back to the mode, which is all that was ever stored for them.
-                const QString subModeTxt = oldIdToSubmode.value(oldSubModeId > 0 ? oldSubModeId : modeFound);
-
-                const int newModeId    = newModeIDs.value(modetxt, -1);                                                 // STEP-3
-                const int newSubModeId = newModeIDs.value(subModeTxt, -1);
-
-                if (newModeId > 0)
-                {
-                    if (newSubModeId > 0)
-                        sq = QString ("UPDATE log SET modeid='%1', submode='%2' WHERE id='%3'")                          // STEP-4
-                                 .arg(newModeId).arg(newSubModeId).arg(id);
-                    else
-                        sq = QString ("UPDATE log SET modeid='%1' WHERE id='%2'").arg(newModeId).arg(id);
-                    sqlOk3 = execQuery(Q_FUNC_INFO, sq);
-
-                    if (sqlOk3)
-                    {
-                        //qDebug() << Q_FUNC_INFO << ": (STEP-4) ID: " << QString::number(id) << " updated to: " << QString::number(newModeId) <<"/"<< modetxt ;
-                    }
-                    else
-                    {
-                        //qDebug() << Q_FUNC_INFO << ": (STEP-4) ID: " << QString::number(id) << " NOT updated-2"  ;
-                    }
-                }
-                else
-                {
-                         //qDebug() << Q_FUNC_INFO << ": ID: " << QString::number(id) << " NOT updated-1, mode not found: " << modetxt ;
-                }
-            }
-
-            if ( progress.wasCanceled() )
-            {
-                if (!alreadyCancelled)
-                {
-                    alreadyCancelled = true;
-
-                    if (confirmCancellation(
-                            nullptr)) { // Pasamos 'this' si Database es un Widget, si no, usa nullptr
-                        cancel = true;
-                    } else {
-                        cancel = false;
-                        progress.setCancelButton(nullptr);
-                    }
-                }
-            }
-        }
-        query.finish();
-        if (cancel && (!alreadyCancelled))
-        {
-                //qDebug() << Q_FUNC_INFO << ": FALSE END 2"  ;
-            query.finish();
-            return false;
-        }
-            //qDebug() << Q_FUNC_INFO << ": END"  ;
-        query.finish();
-        return true;
-    }
-    else
+    if (!query.exec("SELECT id, modeid, submode FROM log"))                                                             // STEP-1
     {
         queryErrorManagement(Q_FUNC_INFO, query.lastError().databaseText(), query.lastError().text(), query.lastQuery());
-            //qDebug() << Q_FUNC_INFO << ": FALSE END 3"  ;
         query.finish();
         return false;
     }
-    //qDebug() << Q_FUNC_INFO << ": CHECK IF this is seen - END"  ;
+    while (query.next())
+        qsoModes.append({query.value(0).toInt(), query.value(1).toInt(), query.value(2).toInt()});
+    query.finish();
+
+    // STEP-2 to STEP-4 in one transaction: all the QSOs are updated or none of them is,
+    // so cancelling or an error can't leave the log half remapped (and it is much faster).
+    // If a transaction is already open, the caller owns it and commits / rolls it back.
+    const bool ownTransaction = beginTransaction();
+
+    // The new ids are first stored as negative numbers and made positive at the end.
+    // log has a UNIQUE constraint on (call, qso_date, bandid, modeid|submode, lognumber):
+    // updating the QSOs one by one, a QSO may temporarily get the id that another QSO
+    // with the same call/date/band still has (e.g. CW gets the old id of SSB), even if
+    // there is no duplicate once all of them are updated. Negative ids never collide
+    // with the current ones. (Foreign keys are not enforced: PRAGMA foreign_keys is off.)
+    QSqlQuery updateModeAndSubMode;
+    updateModeAndSubMode.prepare("UPDATE log SET modeid = :modeid, submode = :submode WHERE id = :id");
+    QSqlQuery updateMode;
+    updateMode.prepare("UPDATE log SET modeid = :modeid WHERE id = :id");
+
+    for (const QSOModeIds &qso : std::as_const(qsoModes))
+    {
+        i++;
+        if ((i % step) == 0)
+        { // To update the speed I will only show the progress once each X QSOs
+            aux = QObject::tr("Updating mode information...") + "\n" + QObject::tr("QSO: ")  + QString::number(i) + "/" + QString::number(qsos);
+            progress.setLabelText(aux);
+            progress.setValue(i);
+        }
+
+        if (progress.wasCanceled() && !alreadyCancelled)
+        {
+            alreadyCancelled = true;
+            cancel = confirmCancellation(nullptr);
+            if (!cancel)
+                progress.setCancelButton(nullptr);
+        }
+        if (cancel)
+        {
+            if (ownTransaction)
+                rollbackTransaction();
+            //qDebug() << Q_FUNC_INFO << ": Cancelled, log not changed";
+            return false;
+        }
+
+        const QString modeTxt = oldIdToSubmode.value(qso.modeId);                                                       // STEP-2
+        // log.submode is remapped together with log.modeid: both are ids of the mode
+        // table and would dangle otherwise. QSOs older than the submode column fall
+        // back to the mode, which is all that was ever stored for them.
+        const QString subModeTxt = oldIdToSubmode.value(qso.subModeId > 0 ? qso.subModeId : qso.modeId);
+
+        const int newModeId    = newModeIDs.value(modeTxt, -1);                                                         // STEP-3
+        const int newSubModeId = newModeIDs.value(subModeTxt, -1);
+
+        if (newModeId <= 0)
+        {
+            //qDebug() << Q_FUNC_INFO << ": ID: " << QString::number(qso.id) << " NOT updated, mode not found: " << modeTxt;
+            continue;
+        }
+
+        // If the submode is not found in the new mode table, it is left as it is
+        QSqlQuery &update = (newSubModeId > 0) ? updateModeAndSubMode : updateMode;                                    // STEP-4
+        update.bindValue(":modeid", -newModeId);
+        if (newSubModeId > 0)
+            update.bindValue(":submode", -newSubModeId);
+        update.bindValue(":id", qso.id);
+        if (!update.exec())
+        {
+            queryErrorManagement(Q_FUNC_INFO, update.lastError().databaseText(), update.lastError().text(), update.lastQuery());
+            if (ownTransaction)
+                rollbackTransaction();
+            return false;
+        }
+    }
+
+    // Now that every QSO has its new ids, make them positive. submode is a VARCHAR column.
+    if (!execQuery(Q_FUNC_INFO, "UPDATE log SET modeid = -modeid WHERE modeid < 0") ||
+        !execQuery(Q_FUNC_INFO, "UPDATE log SET submode = -CAST(submode AS INTEGER) WHERE CAST(submode AS INTEGER) < 0"))
+    {
+        if (ownTransaction)
+            rollbackTransaction();
+        return false;
+    }
+
+    if (ownTransaction && !commitTransaction())
+    {
+        rollbackTransaction();
+        return false;
+    }
+    progress.setValue(qsos);
+    //qDebug() << Q_FUNC_INFO << ": END";
+    return true;
 }
 
 bool DataBase::confirmCancellation(QWidget *parent)
@@ -3057,13 +3111,21 @@ bool DataBase::updateDBVersion(QString _softV, QString _dbV)
 
 bool DataBase::updateTheModeTableAndSyncLog()
 {
-    //qDebug() << Q_FUNC_INFO << " - Start";
+   //qDebug() << Q_FUNC_INFO << " - Start";
     QSqlQuery query;
 
+    // A previous update that was interrupted (e.g. by an older KLog version) may have left
+    // modetemp behind, with rows that are not valid anymore: start from an empty one.
+    execQuery(Q_FUNC_INFO, "DROP TABLE IF EXISTS modetemp");
     createTableMode(false);         // Create modetemp
     populateTableMode(false);       // Populate modetemp
 
-    updateModeIdFromSubModeId();    // Updates the log with the new mode IDs in each QSO
+    if (!updateModeIdFromSubModeId())    // Updates the log with the new mode IDs in each QSO
+    {   // The log has not been changed (it is rolled back): keep the current mode table so
+        // the log and the mode table stay consistent. The update will be retried next time.
+        execQuery(Q_FUNC_INFO, "DROP TABLE IF EXISTS modetemp");
+        return false;
+    }
     //updateModeIdTableAward(1); //DXCC
     //updateModeIdTableAward(2); // WAZ
 
@@ -3071,7 +3133,7 @@ bool DataBase::updateTheModeTableAndSyncLog()
     bool sqlOK = execQuery(Q_FUNC_INFO, "DROP TABLE mode");
     if (sqlOK)
     {
-             //qDebug() << Q_FUNC_INFO << "  - - OK - mode was dropped" ;
+       //qDebug() << Q_FUNC_INFO << "  - - OK - mode was dropped" ;
         sqlOK = execQuery(Q_FUNC_INFO, "ALTER TABLE modetemp RENAME TO mode");
         if (!sqlOK)
         {
@@ -3082,11 +3144,11 @@ bool DataBase::updateTheModeTableAndSyncLog()
     else
     {
         queryErrorManagement(Q_FUNC_INFO, query.lastError().databaseText(), query.lastError().text(), query.lastQuery());
-            //qDebug() << Q_FUNC_INFO << "  -- ERROR - modetemp not dropped" ;
+       //qDebug() << Q_FUNC_INFO << "  -- ERROR - modetemp not dropped" ;
        // emit debugLog(Q_FUNC_INFO, "2", 7);
         return false;
     }
-         //qDebug() << Q_FUNC_INFO << "  - END";
+   //qDebug() << Q_FUNC_INFO << "  - END";
     //return true;
 }
 
@@ -4632,6 +4694,107 @@ bool DataBase::updateTo029()
     return updateDBVersion(softVersion, "0.029");
 }
 
+bool DataBase::updateTo030()
+{
+    // Updates the DB to 0.030:
+    // Adds the OFDM mode (RIBBIT_PIX, RIBBIT_SMS submodes) and the FREEDATA submode
+    // of DYNAMIC, both new in ADIF 3.1.7.
+
+    //qDebug() << Q_FUNC_INFO << " latestRead: " << getDBVersion() ;
+
+    latestReaded = getDBVersion();
+    if (latestReaded >= 0.030f)
+    {
+        //qDebug() << Q_FUNC_INFO << " - I am in 030" ;
+        return true;
+    }
+
+    if (!updateTo029())
+        return false;
+
+    // Now I am in the previous version and I can update the DB.
+
+    if (!updateTheModeTableAndSyncLog())
+        return false;
+
+    return updateDBVersion(softVersion, "0.030");
+}
+
+bool DataBase::updateTo031()
+{
+    // Updates the DB to 0.031:
+    // log's UNIQUE constraint was keyed on modeid (the ADIF parent mode, e.g. MFSK)
+    // instead of submode (the specific submode worked, e.g. FT4). Since modeid is
+    // shared by every submode of the same ADIF family, two genuinely different QSOs
+    // (same call/band/timestamp/log, different submode) could collide on INSERT and
+    // the second one would be silently dropped as an "expected duplicate".
+    // Recreating the table picks up the fixed constraint from createTableLog(), which
+    // also now indexes bandid/modeid/submode/lognumber -- those queries used to be full
+    // table scans -- so this same rebuild fixes both at once.
+    // Existing data cannot violate the new (finer-grained) constraint: any two rows
+    // that would collide on submode already shared the same modeid, so they could
+    // never have coexisted under the old constraint in the first place.
+    // See https://github.com/ea4k/klog/issues/1119
+    //
+    // Also switches qso_complete from a numeric code (1=Y, 2=N, 3=NIL, 4=?) to
+    // storing the ADIF value itself, matching Adif::isValidQSO_COMPLETE's Y/N/NIL/?
+    // domain directly instead of round-tripping through Adif::setQSO_COMPLETEToDB /
+    // getQSO_COMPLETEFromDB. createTableLog() now declares the column as VARCHAR(3),
+    // so recreateTableLog() copies the old numeric codes in as text ("1".."4"), which
+    // the UPDATE below then translates to the ADIF value.
+
+    //qDebug() << Q_FUNC_INFO << " latestRead: " << getDBVersion() ;
+
+    latestReaded = getDBVersion();
+    if (latestReaded >= 0.031f)
+    {
+        //qDebug() << Q_FUNC_INFO << " - I am in 031" ;
+        return true;
+    }
+
+    if (!updateTo030())
+        return false;
+
+    // Now I am in the previous version and I can update the DB.
+
+    if (!recreateTableLog())
+        return false;
+
+    if (!execQuery(Q_FUNC_INFO, "UPDATE log SET qso_complete = CASE qso_complete "
+                                "WHEN '2' THEN 'N' WHEN '3' THEN 'NIL' WHEN '4' THEN '?' ELSE 'Y' END"))
+        return false;
+
+    return updateDBVersion(softVersion, "0.031");
+}
+
+bool DataBase::updateTo032()
+{
+    // Updates the DB to 0.032:
+    // Adds the JTTY submode of MFSK, new in ADIF 3.1.8, and splits the
+    // "MFSK128 MFSK128L" entry, that was wrongly stored as one single submode,
+    // into the two real submodes MFSK128 and MFSK128L.
+    // See https://github.com/ea4k/klog/issues/1160
+
+   //qDebug() << Q_FUNC_INFO << " latestRead: " << getDBVersion() ;
+
+    latestReaded = getDBVersion();
+    if (latestReaded >= 0.032f)
+    {
+        //qDebug() << Q_FUNC_INFO << " - I am in 032" ;
+        return true;
+    }
+
+    if (!updateTo031())
+        return false;
+
+    // Now I am in the previous version and I can update the DB.
+
+    if (!updateTheModeTableAndSyncLog())
+        return false;
+
+    return updateDBVersion(softVersion, "0.032");
+}
+
 int DataBase::getNumberOfQsos(const int _logNumber)
 {
     QString stringQuery = QString();
@@ -4706,10 +4869,9 @@ bool DataBase::rollbackTransaction()
 
 void DataBase::queryErrorManagement(const QString &_functionFailed, const QString &errorCodeS, const QString &_nativeError, const QString &_failedQuery)
 {
-    Q_UNUSED(_functionFailed);
-    Q_UNUSED(errorCodeS);
-    Q_UNUSED(_nativeError);
-    Q_UNUSED(_failedQuery);
+    // Errors must not be silently discarded: at least they are shown in the console
+    qWarning().noquote() << "KLog DB error in" << _functionFailed << "-" << _nativeError
+                         << "(" << errorCodeS << ") - Query:" << _failedQuery;
     //qDebug() << Q_FUNC_INFO << ": constrid    : " << QString::number(constrid) ;
     //qDebug() << Q_FUNC_INFO << ": Function    : " << _functionFailed ;
     //qDebug() << Q_FUNC_INFO << ": Native      : " << _nativeError ;

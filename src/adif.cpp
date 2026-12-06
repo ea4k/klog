@@ -355,7 +355,7 @@ void Adif::setModes()
         {"DIGITALVOICE", "PH", {"C4FM", "DMR", "DSTAR", "FREEDV", "M17"}},
         {"DOMINO", "DG", {"DOM-M", "DOM4", "DOM5", "DOM8", "DOM11", "DOM16", "DOM22", "DOM44",
                           "DOM88", "DOMINOEX", "DOMINOF" }},
-        {"DYNAMIC", "DG", {"VARA HF", "VARA SATELLITE", "VARA FM 1200", "VARA FM 9600" }},
+        {"DYNAMIC", "DG", {"VARA HF", "VARA SATELLITE", "VARA FM 1200", "VARA FM 9600", "FREEDATA" }},
         {"FAX", "DG", {}},
         {"FM", "FM", {}},
         {"FSK441", "DG", {}},
@@ -370,11 +370,14 @@ void Adif::setModes()
                        "JT9D", "JT9E", "JT9E FAST", "JT9F", "JT9F FAST", "JT9G", "JT9G FAST", "JT9H", "JT9H FAST"}},
         {"JT44", "DG", {}},
         {"JT65", "DG", {"JT65A", "JT65B", "JT65B2", "JT65C", "JT65C2"}},
-        {"MFSK", "DG", {"FSQCALL", "FST4", "FST4W", "FT2", "FT4", "JS8", "JTMS", "MFSK4", "MFSK8",
-                        "MFSK11", "MFSK16", "MFSK22", "MFSK31", "MFSK32", "MFSK64", "MFSK64L", "MFSK128 MFSK128L", "Q65" }},
+        // MFSK128 and MFSK128L are two different submodes: the ADIF spec table lists them
+        // without a comma between them, which is a typo there (see klog#1160).
+        {"MFSK", "DG", {"FSQCALL", "FST4", "FST4W", "FT2", "FT4", "JS8", "JTMS", "JTTY", "MFSK4", "MFSK8",
+                        "MFSK11", "MFSK16", "MFSK22", "MFSK31", "MFSK32", "MFSK64", "MFSK64L", "MFSK128", "MFSK128L", "Q65" }},
         {"MSK144", "DG", {}},
         {"MTONE", "DG", {"SCAMP_OO", "SCAMP_OO_SLW" }},
         {"MT63", "DG", {}},
+        {"OFDM", "DG", {"RIBBIT_PIX", "RIBBIT_SMS"}},
         {"OLIVIA", "DG", {"OLIVIA 4/125", "OLIVIA 4/250", "OLIVIA 8/250", "OLIVIA 8/500",
                           "OLIVIA 16/500", "OLIVIA 16/1000", "OLIVIA 32/1000"}},
         {"OPERA", "DG", {"OPERA-BEACON", "OPERA-QSO"}},
@@ -541,6 +544,11 @@ bool Adif::isValidLogId(const int _b)
     return (_b>0);
 }
 
+bool Adif::isValidAltitude(const double _b)
+{
+    return (_b>0.0);
+}
+
 bool Adif::isValidAntPath(const QString &_s)
 {
     return ((_s == "G") || (_s == "O") || (_s == "S") || (_s == "L"));
@@ -551,41 +559,24 @@ bool Adif::isValidQSO_COMPLETE(const QString &_s)
     return ((_s == "Y") || (_s == "N") || (_s == "NIL") || (_s == "?"));
 }
 
-int Adif::setQSO_COMPLETEToDB(const QString &_s)
+bool Adif::isValidSilentKey(const QString &_s)
 {
-    if (_s == "Y")
-        return 1;
-    if (_s == "N")
-        return 2;
-    if (_s == "NIL")
-        return 3;
-    return 4;
+    return (_s == "Y");
 }
 
-QString Adif::getQSO_COMPLETEFromDB(const QString &_s)
-{// Returns the ADIF QSO_COMPLETE
-    //1=Y, 2=N, 3=NIL, 4=?
-    //qDebug() << Q_FUNC_INFO << ": " << _s;
-    int i = _s.toInt();
-    switch (i)
-    {
-        case 2:
-        {
-            return "N";
-        }
-        case 3:
-        {
-            return "NIL";
-        }
-        case 4:
-        {
-            return "?";
-        }
-        default:
-        {
-            return "Y";
-        }
-    }
+bool Adif::isValidQSORandom(const bool _qsoRandom)
+{
+    return (!_qsoRandom);
+}
+
+bool Adif::isValidForceInit(const bool _forceInit, const QString &_propMode)
+{
+    return (_forceInit && (_propMode == "EME"));
+}
+
+bool Adif::isValidQSOCompleteToExport(const QString &_s)
+{
+    return (isValidQSO_COMPLETE(_s) && (_s != "Y"));
 }
 
 bool Adif::isValidPOTA(const QString &_s)

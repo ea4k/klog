@@ -260,6 +260,7 @@ void MainWindow::init_variables()
     qrzAutoChanging = false;
     qrzcomResponseValid = false;
     changingBand = false;
+    freqDrivenBandChange = false;
     logEvents = true;
     //Default band/modes
     bands << "10M" << "15M" << "20M" << "40M" << "80M" << "160M";
@@ -986,7 +987,7 @@ void MainWindow::slotBandChanged (const QString &_b)
     currentMode = currentModeShown;
     syncDXAssistantState();   // "Follow my band" tracks the band in use
 
-    if ((!isFRinBand) || (QSOTabWidget->getTXFreq()<=0))
+    if ((!freqDrivenBandChange) && ((!isFRinBand) || (QSOTabWidget->getTXFreq()<=0)))
     {
           //qDebug() << "MainWindow::slotBandChanged: Freq is not in band or empty"  ;
           //qDebug() << "MainWindow::slotBandChanged: Band: " << mainQSOEntryWidget->getBand()  ;
@@ -1170,7 +1171,8 @@ void MainWindow::actionsJustAfterAddingOneQSO(const QSO& _qso)
         {
              //qDebug() << Q_FUNC_INFO << " -  Lastid: "<< QString::number(lastId) ;
             int bandId = dataProxy->getIdFromBandName(_qso.getBand());
-            int modeId = dataProxy->getIdFromModeName(_qso.getMode());
+            // Submode id, not modeid: the duplicate cache is keyed by submode (issue #1120).
+            int modeId = dataProxy->getSubModeIdFromQSO(_qso);
             dataProxy->addDuplicateCache(lastId, _qso, bandId, modeId);
             awards.setAwards();   //Update the DXCC award status
             // Send to CLUBLOG if enabled
@@ -1191,6 +1193,19 @@ void MainWindow::actionsJustAfterAddingOneQSO(const QSO& _qso)
         }
         //awards.setAwards(lastId);
     }
+    // The spot that led to this QSO has served its purpose, so it leaves the
+    // DX Assistant. This runs after awards.setAwards() above, whose
+    // recalculation only drops the spots that became confirmed: a station
+    // merely worked scores on and would otherwise stay in the list.
+    if (dxClusterAssistant != nullptr)
+    {
+        const QString modeOfQSO = _qso.getSubmode().isEmpty() ? _qso.getMode()
+                                                              : _qso.getSubmode();
+        dxClusterAssistant->removeSpotsOfLoggedQSO(_qso.getCall(),
+                                                   dataProxy->getIdFromBandName(_qso.getBand()),
+                                                   modeOfQSO);
+    }
+
     logWindow->refresh();
     //awards.updateDXCCStatus(-1);
     dxccStatusWidget->refresh();
@@ -2536,7 +2551,16 @@ void MainWindow::createMenusCommon()
     exitAct = new QAction(tr("E&xit"), this);
     fileMenu->addAction(exitAct);
     //exitAct->setMenuRole(QAction::QuitRole);
-    exitAct->setShortcut(Qt::CTRL | Qt::Key_X);
+    // Ctrl+X is the system Cut everywhere, and on macOS Qt::CTRL is the Command
+    // key, so Exit was claiming Cmd+X. Worse, the text of this action gives it
+    // QuitRole by Qt's heuristic, so on macOS it becomes the native "Quit KLog"
+    // entry and that is the shortcut the user sees there.
+    // QKeySequence::Quit is Cmd+Q on macOS and Ctrl+Q on the Unix desktops;
+    // Windows has no standard binding for it, so Ctrl+Q is set explicitly.
+    QKeySequence quitSequence(QKeySequence::Quit);
+    if (quitSequence.isEmpty())
+        quitSequence = QKeySequence(Qt::CTRL | Qt::Key_Q);
+    exitAct->setShortcut(quitSequence);
     //connect(exitAct, SIGNAL(triggered()), this, SLOT(close()));
     connect(exitAct, SIGNAL(triggered()), this, SLOT(slotFileClose()));
 
@@ -2855,7 +2879,9 @@ void MainWindow::slotLoTWDownloadedFileProcess(const QString &_fn)
         msgBox.setInformativeText(aux);
         msgBox.exec();
         logWindow->refresh();
+        logWindow->scrollToTop();
         dxccStatusWidget->refresh();
+        if (awardsWidget) awardsWidget->showAwards();
         //TODO: Add the QSOs to the widget and show showAdifImportWidget->show();
     }
     else
@@ -3172,7 +3198,7 @@ void MainWindow::slotHelpAboutAction()
 
     logEvent(Q_FUNC_INFO, "Start", Devel);
     if (!aboutDialog)
-        aboutDialog = new AboutDialog(softwareVersion, pkgVersion);
+        aboutDialog = new AboutDialog(softwareVersion, pkgVersion, this);
     aboutDialog->exec();
     logEvent(Q_FUNC_INFO, "END", Debug);
     //helpAboutDialog->exec();
@@ -3948,7 +3974,7 @@ void MainWindow::checkIfNewBandOrMode()
       //qDebug() << Q_FUNC_INFO << " - 1 " << QTime::currentTime().toString("hh:mm:ss") ;
     QStringList bandsInLog = dataProxy->getBandsInLog(currentLog);
       //qDebug() << Q_FUNC_INFO << " - 2 " << QTime::currentTime().toString("hh:mm:ss") ;
-    QStringList modesInLog = dataProxy->getModesInLog(currentLog);
+    QStringList modesInLog = dataProxy->getSubModesInLog(currentLog);   // Submodes, so imported QSOs find their mode
       //qDebug() << Q_FUNC_INFO << " - 3 " << QTime::currentTime().toString("hh:mm:ss") ;
     QStringList qsTemp;
     qsTemp.clear();
@@ -3973,6 +3999,7 @@ void MainWindow::checkIfNewBandOrMode()
       //qDebug() << Q_FUNC_INFO << " - modes - " << QString::number(modes.length()) << " - " << QTime::currentTime().toString("hh:mm:ss") ;
     mainQSOEntryWidget->setModes(modes);
     mapWindow->setModes(modes);
+    logWindow->setActiveModes(modes);
 
 
      //qDebug() << Q_FUNC_INFO << " - setting bands"  << QTime::currentTime().toString("hh:mm:ss") ;
@@ -4107,7 +4134,8 @@ void MainWindow::readActiveModes (const QStringList actives)
     QStringList __modes;
     __modes.clear();
     __modes = actives;
-    __modes << dataProxy->getModesInLog(currentLog);
+    // The submodes worked, so a QSO imported on C4FM or FT4 finds its mode in the list
+    __modes << dataProxy->getSubModesInLog(currentLog);
     __modes.removeDuplicates();
     modes.clear();
 
@@ -4342,9 +4370,12 @@ void MainWindow::fileExportLoTW2(const QString &_call, QList<int> _qsos)
     {
         msgBox.setIcon(QMessageBox::Question);
         msgBox.setWindowTitle(tr("KLog - LoTW"));
-        msgBox.setText(tr("TQSL finished with no error.\n\nDo you want to mark as Sent all the QSOs uploaded to LoTW?") );
+        msgBox.setText(tr("Did TQSL report a successful upload?\n\n"
+            "Answer Yes only if TQSL confirmed the QSOs reached LoTW. TQSL does "
+            "not always report a failed upload back to KLog, so marking the QSOs "
+            "as sent after a failure would hide them from the next upload."));
         msgBox.setStandardButtons(QMessageBox::Yes | QMessageBox::No );
-        msgBox.setDefaultButton(QMessageBox::Yes);
+        msgBox.setDefaultButton(QMessageBox::No);
         int i = msgBox.exec();
         if (i == QMessageBox::Yes)
         {
@@ -4920,6 +4951,7 @@ void MainWindow::slotADIFImport(){
     {
         updateQSLRecAndSent();
         logWindow->refresh();
+        logWindow->scrollToTop();
        //qDebug() << Q_FUNC_INFO << " -3";
         m_adifImporting = true;
         checkIfNewBandOrMode();
@@ -5392,7 +5424,13 @@ void MainWindow::slotShowStats()
 {
     logEvent(Q_FUNC_INFO, "Start", Devel);
     if (!statsWidget)
+    {
         statsWidget = new StatisticsWidget(dataProxy);
+        // Parented so it is destroyed with the main window, but kept as a
+        // top level window: without an owner the whole statistics panel (16
+        // chart widgets) was never freed.
+        statsWidget->setParent(this, Qt::Window);
+    }
     statsWidget->show();
     logEvent(Q_FUNC_INFO, "END", Debug);
 }
@@ -6212,7 +6250,16 @@ void MainWindow::slotFreqTXChanged(const Frequency  _fr)
     }
 
     if (!changingBand)
+    {
+        // setBand() can re-enter slotBandChanged() synchronously (directly, or via the
+        // satellite tab's band combos). At that point txFreqSpinBox may still hold the
+        // frequency from before this edit, so slotBandChanged must not use it to decide
+        // whether to reset the TX frequency: the correct value is the one being applied
+        // a few lines below, via setTXFreq(_fr).
+        freqDrivenBandChange = true;
         mainQSOEntryWidget->setBand(dataProxy->getBandNameFromFreq(_fr));
+        freqDrivenBandChange = false;
+    }
 
     //qDebug() << Q_FUNC_INFO << " - 10";
     QSOTabWidget->setTXFreq (_fr);
@@ -6572,6 +6619,7 @@ void MainWindow::addNewValidMode(const QString &_mode)
     readActiveModes (_newM);
     mainQSOEntryWidget->setModes(modes);
     mapWindow->setModes(modes);
+    logWindow->setActiveModes(modes);
 
     logEvent(Q_FUNC_INFO, "END", Debug);
         //qDebug() << "MainWindow::addNewValidMode: END"  ;
@@ -7166,7 +7214,7 @@ bool MainWindow::loadSettings()
     sendQSLWhenRec = (settings.value ("SendQSLWhenRec", true).toBool ());
     manageDxMarathon = (settings.value ("ManageDXMarathon", false).toBool ());
     awardsWidget->setManageDXMarathon (manageDxMarathon);
-    manageMode = (settings.value ("IncludeModeForNeeded", false).toBool ());
+    manageMode = (settings.value ("IncludeModeForNeeded", true).toBool ());
     awardsWidget->setIncludeModeForNeeded (manageMode);
     searchWidget->setShowCallInSearch(settings.value ("ShowCallsignInSearch", true).toBool ());
     checkNewVersions = settings.value ("CheckNewVersions", true).toBool ();
@@ -7240,7 +7288,7 @@ bool MainWindow::loadSettings()
 
     UDPLogServer->loadSettings ();
     settings.beginGroup ("UDPServer");
-    UDPServerStart = settings.value ("UDPServer", false).toBool ();
+    UDPServerStart = settings.value ("UDPServer", true).toBool ();
       //qDebug() << Q_FUNC_INFO << "UDPServer = " << util->boolToQString (UDPServerStart);
     //UDPLogServer->setNetworkInterface(settings.value ("UDPNetworkInterface").toString ());
     //UDPLogServer->setPort(settings.value ("UDPServerPort", 2237).toInt ());
