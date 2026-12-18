@@ -1,27 +1,47 @@
 name: Build and Package KLog
 
+# Builds the installers for macOS, Windows and Linux.
+#
+# It runs when a release tag (v*) is pushed, when started by hand, and on pull
+# requests that change the packaging itself. Ordinary code changes are checked
+# by ci.yml, so a packaging problem does not turn every pull request red.
 on:
   push:
-    branches: [ master, main ]
     tags: [ 'v*' ]
   pull_request:
-    branches: [ master, main ]
+    branches: [ master ]
+    paths:
+      - '.github/workflows/build.yml'
+      - 'CMakeLists.txt'
+      - 'src/CMakeLists.txt'
+      - 'cmake/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
     name: Build on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # Needed only by the "Create Release" step, which runs on tags.
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-15
             platform: macos
             qt_arch: clang_64
-          - os: windows-latest
+          - os: windows-2022
             platform: windows
-            qt_arch: win64_msvc2019_64
-          - os: ubuntu-latest
+            qt_arch: win64_msvc2022_64
+          - os: ubuntu-24.04
             platform: linux
             qt_arch: linux_gcc_64
 
@@ -34,7 +54,7 @@ jobs:
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.7.2'
+          version: '6.8.3'
           arch: ${{ matrix.qt_arch }}
           modules: 'qtcharts qtlocation qtpositioning qtserialport'
           cache: true
@@ -139,12 +159,6 @@ jobs:
             Set-Content "$destPath\lib\hamlib.def" -Encoding UTF8
           lib /def:"$destPath\lib\hamlib.def" /out:"$destPath\lib\hamlib.lib" /machine:x64
           Write-Host "hamlib.lib generated with $($exports.Count) exports"
-
-      - name: Update Translations
-        shell: bash
-        run: |
-          lupdate src/ -no-obsolete -ts src/translations/*.ts
-          lrelease src/translations/*.ts
 
       - name: Configure CMake
         shell: bash
