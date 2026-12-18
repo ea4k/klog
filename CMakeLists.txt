@@ -44,6 +44,9 @@ configure_file(
 # OS Detection and Hamlib path setup for Windows
 if(WIN32)
     message(STATUS "Operating System: Windows")
+    # windows.h (pulled in by the Hamlib headers) defines min() and max()
+    # macros that break Qt headers such as QtCharts (QValueAxis::min()).
+    add_compile_definitions(NOMINMAX)
 elseif(APPLE)
     message(STATUS "Operating System: macOS")
 elseif(UNIX)

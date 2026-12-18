@@ -27,7 +27,6 @@
 #include "hamlibclass.h"
 #include <stdio.h>
 #include <string.h>
-#include <unistd.h>
 #include <stdlib.h>
 #include "utilities.h"
 #include <QElapsedTimer>
