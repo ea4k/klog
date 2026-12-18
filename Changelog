@@ -1,3 +1,13 @@
+Dec 2026 - 2.6.1
+- Bugfix: Upgrading the DB could fail with "UNIQUE constraint failed" when two QSOs with the same call, date and band in different modes swapped their mode ids. The upgrade did not finish and KLog asked to upgrade again on every start.
+- Bugfix: Upgrading the DB to 0.032 could loop forever while "Updating mode information..." and assign wrong modes to the QSOs. The log was updated while it was still being read; it is now read first and updated in one transaction (all or nothing).
+- Enhancement: Added the JTTY submode of MFSK, new in ADIF 3.1.8. The DB is updated automatically on the next start (Closes #1160)
+- Bugfix: MFSK128 and MFSK128L were defined as one single submode ("MFSK128 MFSK128L"), so neither of them was accepted. They are now two different submodes (Closes #1160)
+- Reject HTML error pages when downloading the country file. (TNX YL3GBC)
+- Do not tell the user TQSL succeeded when it may have failed. (TNX YL3GBC)
+- Refresh the awards panel after a LoTW download. (TNX YL3GBC)
+- Translations: Catalan (TNX Txema), Latvian (TNX YL3GBC), Spanish (EA4K)
+
 Aug 2026 - 2.6
 - New feature: DX Assistant, a tab in the upper-right panel showing a live, prioritised list of DXCluster & WSJT-X spots scored against your own log, with a Priority column, per-session spot hiding, band/spotter-continent filters, configurable max age and max number of spots (Closes #1009, #1010, #1011, #1012, #1013, #1014, #1015, #1016, #1017, #1018)
 - New feature: Every station WSJT-X decodes feeds the DX Assistant, so the band being monitored is analysed in real time without waiting for the DXCluster to report it. The spots carry the SNR and whether the station is calling CQ, and KLog asks WSJT-X for the decodes it is already showing as soon as it starts listening (Closes #1053)

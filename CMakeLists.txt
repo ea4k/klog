@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
-project(KLog VERSION 2.6 LANGUAGES CXX)
-set(APP_PKGVERSION "2.6")
+project(KLog VERSION 2.6.1 LANGUAGES CXX)
+set(APP_PKGVERSION "2.6.1")
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_compile_definitions(KLOG_USE_VERSION_H)
@@ -44,6 +44,9 @@ configure_file(
 # OS Detection and Hamlib path setup for Windows
 if(WIN32)
     message(STATUS "Operating System: Windows")
+    # windows.h (pulled in by the Hamlib headers) defines min() and max()
+    # macros that break Qt headers such as QtCharts (QValueAxis::min()).
+    add_compile_definitions(NOMINMAX)
 elseif(APPLE)
     message(STATUS "Operating System: macOS")
 elseif(UNIX)

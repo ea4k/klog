@@ -1,0 +1,84 @@
+# Continuous integration: build KLog and run the unit tests on every push to
+# master and on every pull request.
+#
+# Packaging (installers, DMG, release uploads) lives in build.yml and is not
+# needed to know whether a change is correct.
+#
+# The job runs inside a distro container (instead of installing Qt with
+# install-qt-action) so it uses the same distro Qt packages a Linux user or
+# packager would, and it can be reproduced locally with:
+#   docker run --rm -it -v "$PWD":/src -w /src ubuntu:26.04 bash
+# and then running the same commands as the steps below.
+name: CI
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run that is now outdated.
+# Runs on master are never cancelled, so every commit there keeps its result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux (Ubuntu 26.04)
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 45
+
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      QT_QPA_PLATFORM: offscreen
+
+    steps:
+      # git must be installed before actions/checkout, otherwise it falls back
+      # to downloading a tarball without git metadata.
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git \
+            build-essential cmake ninja-build \
+            qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools \
+            qt6-declarative-dev qt6-declarative-private-dev \
+            qt6-location-dev qt6-positioning-dev \
+            qt6-serialport-dev qt6-charts-dev \
+            libqt6sql6-sqlite \
+            libhamlib-dev \
+            libgl-dev libxkbcommon-dev
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON \
+            -DKLOG_COVERAGE=OFF
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      # --timeout stops a hung test after 2 minutes instead of waiting for
+      # the 5-minute QtTest watchdog. No test needs more than a few seconds.
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --timeout 120 --parallel 4
+
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ctest-log
+          path: build/Testing/Temporary/LastTest.log
+          retention-days: 7
