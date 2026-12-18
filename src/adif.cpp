@@ -370,8 +370,10 @@ void Adif::setModes()
                        "JT9D", "JT9E", "JT9E FAST", "JT9F", "JT9F FAST", "JT9G", "JT9G FAST", "JT9H", "JT9H FAST"}},
         {"JT44", "DG", {}},
         {"JT65", "DG", {"JT65A", "JT65B", "JT65B2", "JT65C", "JT65C2"}},
-        {"MFSK", "DG", {"FSQCALL", "FST4", "FST4W", "FT2", "FT4", "JS8", "JTMS", "MFSK4", "MFSK8",
-                        "MFSK11", "MFSK16", "MFSK22", "MFSK31", "MFSK32", "MFSK64", "MFSK64L", "MFSK128 MFSK128L", "Q65" }},
+        // MFSK128 and MFSK128L are two different submodes: the ADIF spec table lists them
+        // without a comma between them, which is a typo there (see klog#1160).
+        {"MFSK", "DG", {"FSQCALL", "FST4", "FST4W", "FT2", "FT4", "JS8", "JTMS", "JTTY", "MFSK4", "MFSK8",
+                        "MFSK11", "MFSK16", "MFSK22", "MFSK31", "MFSK32", "MFSK64", "MFSK64L", "MFSK128", "MFSK128L", "Q65" }},
         {"MSK144", "DG", {}},
         {"MTONE", "DG", {"SCAMP_OO", "SCAMP_OO_SLW" }},
         {"MT63", "DG", {}},
