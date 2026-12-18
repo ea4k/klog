@@ -50,7 +50,7 @@ private slots:
 
     // --- Construction ---
     void test_Constructor_isNotRunning();
-    void test_Constructor_rigListIsEmpty();
+    void test_Constructor_rigListLoadsLazily();
 
     // --- initClass ---
     void test_InitClass_populatesRigList();
@@ -128,11 +128,12 @@ void tst_Hamlib::test_Constructor_isNotRunning()
     QVERIFY(!h.isRunning());
 }
 
-void tst_Hamlib::test_Constructor_rigListIsEmpty()
+void tst_Hamlib::test_Constructor_rigListLoadsLazily()
 {
-    // Before initClass() the rig list is not populated.
+    // The rig list is no longer filled by initClass(): getRigList() loads
+    // the Hamlib backends the first time it is called, even before initClass().
     HamLibClass h;
-    QVERIFY(h.getRigList().isEmpty());
+    QVERIFY(!h.getRigList().isEmpty());
 }
 
 // ---------------------------------------------------------------------------

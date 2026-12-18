@@ -69,6 +69,7 @@
 #include "../../src/dxcluster/dxcluster.h"
 #include "../../src/klogdefinitions.h"
 #include "../../src/world.h"
+#include "../common/klogtestdata.h"
 
 class tst_DXCluster : public QObject
 {
@@ -689,6 +690,7 @@ void tst_DXCluster::test_locatorGuard_emptyStringIsInvalid()
 
 void tst_DXCluster::test_locatorFallback_entityLocatorValidForKnownCall()
 {
+    KLOG_REQUIRE_CTY_DATA();
     // When getQRZLocator() returns nothing useful, the fallback path calls
     // world->getLocator(world->getQRZARRLId(call)).
     // For any well-known callsign the entity id must be positive and the
