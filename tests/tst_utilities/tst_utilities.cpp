@@ -30,6 +30,7 @@
 #include "../../src/dataproxy_sqlite.h"
 #include "../../src/adif.h"
 #include "QtTest/qtestcase.h"
+#include "../common/klogtestdata.h"
 
 class tst_Utilities : public QObject
 {
@@ -215,6 +216,7 @@ void tst_Utilities::test_isValidADIFField()
 
 void tst_Utilities::test_getPrefixFromCall()
 {
+    KLOG_REQUIRE_CTY_DATA();
     //qDebug() << "Returned: " << util->getPrefixFromCall("K1AA");
     QVERIFY2(util->getPrefixFromCall("K1AA") == "K", "K1AA" );
     //qDebug() << "Returned: " << util->getPrefixFromCall("K1AA");

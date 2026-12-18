@@ -25,6 +25,7 @@
  *                                                                           *
  *****************************************************************************/
 
+#include "../common/klogtestdata.h"
 #include <QtTest>
 #include "../../src/database/database.h"
 #include "../../src/database/datacache.h"
@@ -127,6 +128,7 @@ void tst_DataBase::test_Constructor()
 
 void tst_DataBase::test_CreateDB()
 {
+    KLOG_REQUIRE_CTY_DATA();
     //qDebug() << Q_FUNC_INFO << "000";
     Utilities util(Q_FUNC_INFO);
     //qDebug() << Q_FUNC_INFO << "001";
@@ -185,6 +187,7 @@ void tst_DataBase::test_ExistingTables()
 
 void tst_DataBase::test_DataInTables()
 {
+    KLOG_REQUIRE_CTY_DATA();
     //DataBase db(Q_FUNC_INFO, version, util->getKLogDBFile());
 
     QCOMPARE(db->hasTheTableData("ant_path_enumeration"), true);

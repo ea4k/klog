@@ -29,6 +29,7 @@
 #include "../../src/world.h"
 #include "../../src/dataproxy_sqlite.h"
 #include "../../src/utilities.h"
+#include "../common/klogtestdata.h"
 
 class tst_World : public QObject
 {
@@ -129,6 +130,7 @@ void tst_World::test_WorldCreation()
 
 void tst_World::test_EntityIdentification()
 {
+    KLOG_REQUIRE_CTY_DATA();
     QVERIFY2(world->getQRZARRLId("FT/t") == 276, "Tromelin I Entity not properly identified");
     QVERIFY2(world->getQRZARRLId("3Y/B") == 24, "3Y/B Entity not properly identified");
     QVERIFY2(world->getQRZARRLId("3Y0K") == 24, "3Y Entity not properly identified");
@@ -167,6 +169,7 @@ void tst_World::test_EntityIdentification()
 
 void tst_World::test_ZonesIdentification()
 {
+    KLOG_REQUIRE_CTY_DATA();
     QVERIFY2(world->getQRZCqz("EA4K") == 14, "CQz for EA not properly identified");
     QVERIFY2(world->getQRZCqz("PY") == 11, "CQz for PY not properly identified");
     // qVERIFY2(world->getQRZCqz("AX9XA") == 29, "CQz for AX9XA not properly identified");
@@ -178,6 +181,7 @@ void tst_World::test_ZonesIdentification()
 
 void tst_World::test_SeveralIdentification()
 {
+    KLOG_REQUIRE_CTY_DATA();
     QVERIFY2(world->getQRZEntityName("EA4K") == "Spain", "Entity name for EA4K not properly identified");
     QVERIFY2(world->getQRZEntityName("EA4K/P") == "Spain", "Entity name for EA4K/P not properly identified");
     QVERIFY2(world->getQRZEntityName("F4K/EA") == "Spain", "Entity name for F4K/EA not properly identified");
@@ -209,6 +213,7 @@ void tst_World::test_SeveralIdentification()
 
 void tst_World::test_SharedPrefixEntityIdentification()
 {
+    KLOG_REQUIRE_CTY_DATA();
     // Regression test for: getQRZARRLId("CE9") returning 241 (South Shetland Islands)
     // instead of 13 (Antarctica).
     //
