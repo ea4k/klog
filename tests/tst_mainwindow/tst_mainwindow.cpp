@@ -111,7 +111,8 @@ private slots:
     void test_UDPTerrestrial();
     void test_SetupKeepsSatellite();
     void test_UDPStationJustLogged();
-    void test_UDPReportAndLateQSO();
+    void test_UDPReportReceived();
+    void test_UDPLateQSO();
 
 private:
     MainWindow *mainWindow;
@@ -495,12 +496,11 @@ void tst_MainWindow::test_UDPStationJustLogged()
     QCOMPARE(entry->getQrz(), QString("EA4K"));
 }
 
-void tst_MainWindow::test_UDPReportAndLateQSO()
-{   // The QSO is added in KLog before logging it in WSJT-X
+void tst_MainWindow::test_UDPReportReceived()
+{   // WSJT-X sends the report we receive in the decodes, not in the Status
     mainWindow->upAndRunning = true;
     mainWindow->manualMode = false;
     mainWindow->modify = false;
-    mainWindow->wsjtxAutoLog = false;
     mainWindow->satTabWidget->setNoSat();
     MainQSOEntryWidget *entry = mainWindow->mainQSOEntryWidget;
     MainWindowInputQSO *qsoTab = mainWindow->QSOTabWidget;
@@ -511,16 +511,39 @@ void tst_MainWindow::test_UDPReportAndLateQSO()
     };
 
     entry->setDateTime(now.addSecs(-7200));         // Left by a previous QSO
-    status("EA4K");
+    status("EA7ZZ");
     QVERIFY(qAbs(entry->getDateTime().secsTo(now)) < 120);
     QCOMPARE(qsoTab->getRSTRX(), QString("0"));
     mainWindow->slotUDPReportReceived("EA1RX", "-15", now);     // Not the one in the form...
     QCOMPARE(qsoTab->getRSTRX(), QString("0"));
-    mainWindow->slotUDPReportReceived("EA4K", "-06", now);
+    mainWindow->slotUDPReportReceived("EA7ZZ", "-06", now);
     QCOMPARE(qsoTab->getRSTRX(), QString("-06"));
-    status("EA4K");
+    status("EA7ZZ");
     QCOMPARE(qsoTab->getRSTRX(), QString("-06"));
 
+    status("EA1RX");                                // ... but it is used when it is selected
+    QCOMPARE(qsoTab->getRSTRX(), QString("-15"));
+    status("EA3ABC");
+    QCOMPARE(qsoTab->getRSTRX(), QString("0"));
+    mainWindow->slotUDPReportReceived("EA3ABC", "+03", now.addSecs(-3600));     // Replayed decode
+    QCOMPARE(qsoTab->getRSTRX(), QString("0"));
+}
+
+void tst_MainWindow::test_UDPLateQSO()
+{   // The QSO is added in KLog before logging it in WSJT-X. A station not used by the
+    // other tests, or the QSO would be a dupe of theirs.
+    if (!world->hasSpecialEntities())   // Without them KLog asks to update cty.csv
+        QSKIP("Needs the DXCC entities in the test DB");
+    mainWindow->upAndRunning = true;
+    mainWindow->manualMode = false;
+    mainWindow->modify = false;
+    mainWindow->wsjtxAutoLog = false;
+    mainWindow->satTabWidget->setNoSat();
+    MainQSOEntryWidget *entry = mainWindow->mainQSOEntryWidget;
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+
+    mainWindow->slotWSJXstatusFromUDPServer(1, "EA7ZY", 14.074, "FT8", "-10", "EA5WA", "IM98", "IN80", QString());
+    mainWindow->slotUDPReportReceived("EA7ZY", "-06", now);
     const int previousId = mainWindow->dataProxy->getLastQSOid();
     entry->slotOKButtonClicked();
     const int newId = mainWindow->dataProxy->getLastQSOid();
@@ -530,20 +553,14 @@ void tst_MainWindow::test_UDPReportAndLateQSO()
     QCOMPARE(query.value(0).toString(), QString("-06"));
 
     QSO late;                                       // Now it is logged in WSJT-X
-    late.setCall("EA4K");
+    late.setCall("EA7ZY");
     late.setMode("FT8");
     late.setFreq(14.074);
     late.setDateTimeOn(now.addSecs(-3600));
     mainWindow->slotQSOReceived(late);
     QCOMPARE(entry->getQrz(), QString());
     QVERIFY(qAbs(entry->getDateTime().secsTo(now)) < 120);
-
-    status("EA1RX");                                // ... but it is used when it is selected
-    QCOMPARE(qsoTab->getRSTRX(), QString("-15"));
-    status("EA3ABC");
-    QCOMPARE(qsoTab->getRSTRX(), QString("0"));
-    mainWindow->slotUDPReportReceived("EA3ABC", "+03", now.addSecs(-3600));     // Replayed decode
-    QCOMPARE(qsoTab->getRSTRX(), QString("0"));
+    QCOMPARE(mainWindow->dataProxy->getLastQSOid(), newId);
 }
 
 QTEST_MAIN(tst_MainWindow)
