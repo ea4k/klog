@@ -419,8 +419,22 @@ void MainWindowSatTab::clear(bool _full)
 void MainWindowSatTab::refreshData()
 {
     //qDebug() << Q_FUNC_INFO << " - Start" ;
+    // Reloading the list (i.e. after closing the Setup) must not end a satellite
+    // session: that would also remove the SAT propagation mode and the split, and
+    // the RX frequency would follow the TX one (issue #1170).
+    const int previousIndex = satNameComboBox->currentIndex();
+    const QString previousSat = satNameComboBox->currentText().section(' ', 0, 0);
+
+    satNameComboBox->blockSignals(true);
     populateSatComboBox();
-    //autofillSatMode();
+    int newIndex = previousIndex;       // 0 (No sat) and 1 (Other) are always the same
+    if (previousIndex > 1)
+        newIndex = qMax(0, satNameComboBox->findText(previousSat + " ", Qt::MatchStartsWith));
+    satNameComboBox->setCurrentIndex(newIndex);
+    satNameComboBox->blockSignals(false);
+
+    if ((previousIndex > 1) && (newIndex == 0))
+        slotSatNameComboBoxChanged();   // The satellite in use is no longer in the list
 }
 
 void MainWindowSatTab::populateSatComboBox()

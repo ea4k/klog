@@ -26,6 +26,8 @@
 
 #include "udpserver.h"
 #include "callsign.h"
+#include <QRegularExpression>
+#include <QTimeZone>
 #include <QDateTime>
 //https://sourceforge.net/p/wsjt/wsjtx/ci/master/tree/UDPExamples/MessageServer.cpp
 // Read Network\NetworkMessage.hpp in the WSJT-x sources wsjtx
@@ -375,6 +377,14 @@ void UDPServer::parse(const QByteArray &msg)
                 break;
             if (station.caller == wsjtxCallsign)  // Ourselves, heard back
                 break;
+
+            const QDateTime when = decodeDateTime(time, QDateTime::currentDateTimeUtc());
+
+            // The Status message only has the report we send. The one we receive is
+            // in the decodes, well before the QSO is logged in WSJT-X.
+            if (realtime && !station.report.isEmpty() && (station.reportTo == wsjtxCallsign))
+                emit reportReceived(station.caller, station.report, when);
+
             if (station.remoteStation == wsjtxCallsign)
                 station.remoteStation.clear();    // Being called: that one is us
 
@@ -385,8 +395,6 @@ void UDPServer::parse(const QByteArray &msg)
             QString decodedMode = modeFromDecodeChar(QString::fromUtf8(mode));
             if (decodedMode.isEmpty())
                 decodedMode = dialMode;
-
-            const QDateTime when = decodeDateTime(time, QDateTime::currentDateTimeUtc());
 
             emit stationDecoded(station.caller, station.remoteStation, decodedFrequency,
                                 decodedMode, snr, station.callingCQ, when);
@@ -429,6 +437,11 @@ void UDPServer::parse(const QByteArray &msg)
 
                 //qDebug() << Q_FUNC_INFO << ": QSO to be logged: Time_on: " << time_on;
                 //qDebug() << Q_FUNC_INFO << ": QSO to be logged: Time_off: " << time_off;
+                if (isUTCFlaggedAsLocal(time_off, QDateTime::currentDateTimeUtc()))
+                {
+                    time_on  = QDateTime(time_on.date(), time_on.time(), QTimeZone::UTC);
+                    time_off = QDateTime(time_off.date(), time_off.time(), QTimeZone::UTC);
+                }
                 frequencyDouble = (double)frequency;
                 frequencyDouble = frequencyDouble/1000000; // Change to MHz
 
@@ -447,7 +460,7 @@ void UDPServer::parse(const QByteArray &msg)
                 qso.setName(name);
                 qso.setOperatorCallsign(operatorCall);
                 qso.setDateTimeOn(time_on);
-                qso.setTimeOff(time_off.time());
+                qso.setTimeOff(time_off.toUTC().time());
                 qso.setSrxString(exchange_received);
                 qso.setStxString(exchange_sent);
                 qso.setTXPwr(tx_power.toDouble());
@@ -574,6 +587,14 @@ QString UDPServer::modeFromDecodeChar(const QString &_mode)
     }
 }
 
+bool UDPServer::isUTCFlaggedAsLocal(const QDateTime &_dateTime, const QDateTime &_nowUtc)
+{
+    if (!_dateTime.isValid() || (_dateTime.timeSpec() != Qt::LocalTime))
+        return false;
+    const QDateTime asUtc(_dateTime.date(), _dateTime.time(), QTimeZone::UTC);
+    return qAbs(asUtc.secsTo(_nowUtc)) < qAbs(_dateTime.secsTo(_nowUtc));
+}
+
 WSJTXDecodedStation UDPServer::stationFromDecodedText(const QString &_message)
 {
     // The caller, the station that transmitted the message, is in every
@@ -616,14 +637,30 @@ WSJTXDecodedStation UDPServer::stationFromDecodedText(const QString &_message)
         return station;
     }
 
+    auto reportFromToken = [](const QString &_token)
+    {
+        static const QRegularExpression reportRE("^R?([+-][0-9]{1,2})$");
+        return reportRE.match(_token).captured(1);
+    };
+
     if ((tokens.count() > 3) && tokens.at(1).startsWith("RR73;"))
     {   // DXpedition mode: the fox is the station between brackets and the
         // message is addressed to the hound it is answering first.
         station.caller = callFromToken(tokens.at(3));
+        if (tokens.count() > 4)
+        {   // The report is for the second hound
+            station.report = reportFromToken(tokens.at(4));
+            station.reportTo = callFromToken(tokens.at(2));
+        }
     }
     else
     {
         station.caller = callFromToken(tokens.at(1));
+        if (tokens.count() > 2)
+        {
+            station.report = reportFromToken(tokens.at(2));
+            station.reportTo = callFromToken(tokens.at(0));
+        }
     }
     // The remote station is only worth reporting when the caller is: it is
     // the caller who heard it, so it is the caller who vouches for it.
