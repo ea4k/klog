@@ -1167,13 +1167,14 @@ void MainWindow::actionsJustAfterAddingOneQSO(const QSO& _qso)
     else
     {
          //qDebug() << Q_FUNC_INFO << " -  Not Modifying " ;
-        udpWorkedCall = _qso.getCall().toUpper();
-        udpWorkedContext.clear();
-        udpReports.remove(udpWorkedCall);
-        lastAddedCall = udpWorkedCall;
-        lastAddedBand = _qso.getBand();
-        lastAddedTime = QDateTime::currentDateTimeUtc();
         lastId = dataProxy->getLastQSOid();
+        lastAddedCall   = _qso.getCall().toUpper();
+        lastAddedBandId = dataProxy->getIdFromBandName(_qso.getBand());
+        lastAddedModeId = dataProxy->getSubModeIdFromQSO(_qso);
+        lastAddedTime   = QDateTime::currentDateTimeUtc();
+        lastAddedId     = lastId;
+        udpStationJustLogged = true;
+        udpReports.remove(lastAddedCall);
         if (lastId>=0)
         {
              //qDebug() << Q_FUNC_INFO << " -  Lastid: "<< QString::number(lastId) ;
@@ -6312,11 +6313,13 @@ void MainWindow::slotShowQSOsFromDXCCWidget(QList<int> _qsos)
 
 bool MainWindow::isUDPQsoAlreadyAdded(const QSO &_qso)
 {
-    QSO qso(_qso);
     return lastAddedTime.isValid()
-           && (qso.getCall().toUpper() == lastAddedCall)
-           && (dataProxy->getBandNameFromFreq(qso.getFreqTX()) == lastAddedBand)
-           && (lastAddedTime.secsTo(QDateTime::currentDateTimeUtc()) < UDP_RECENT_SECONDS);
+           && (_qso.getCall().toUpper() == lastAddedCall)
+           && (dataProxy->getBandIdFromFreq(_qso.getFreqTX()) == lastAddedBandId)
+           && (dataProxy->getSubModeIdFromQSO(_qso) == lastAddedModeId)
+           && (lastAddedTime.secsTo(QDateTime::currentDateTimeUtc()) < UDP_RECENT_SECONDS)
+           // The user may have deleted it to log it again
+           && (dataProxy->getCallFromId(lastAddedId).toUpper() == lastAddedCall);
 }
 
 void MainWindow::slotUDPReportReceived(const QString &_call, const QString &_report, const QDateTime &_dateTime)
@@ -6340,7 +6343,11 @@ void MainWindow::slotUDPReportReceived(const QString &_call, const QString &_rep
 void MainWindow::slotQSOReceived(const QSO &_qso)
 {
     if (!wsjtxAutoLog && isUDPQsoAlreadyAdded(_qso))
+    {
+        statusBar()->showMessage(tr("The QSO with %1 received from WSJT-X was already in the log: not added again.").arg(_qso.getCall()), 10000);
+        logEvent(Q_FUNC_INFO, "END - Already added", Debug);
         return;
+    }
 
     udpLoggedCall    = _qso.getCall();
     udpLoggedName    = _qso.getName();
@@ -6616,21 +6623,14 @@ bool MainWindow::checkIfNewMode(const QString &_mode)
 
 bool MainWindow::isStationFromUDPJustLogged(const QString &_call, const double _freq, const QString &_mode)
 {
-    if (udpWorkedCall.isEmpty())
+    if (!udpStationJustLogged)
         return false;
 
-    const QString context = QString("%1-%2").arg(dataProxy->getBandIdFromFreq(Frequency(_freq))).arg(_mode);
-    if (_call.toUpper() == udpWorkedCall)
-    {
-        if (udpWorkedContext.isEmpty())
-            udpWorkedContext = context;
-        if (udpWorkedContext == context)
-            return true;
-    }
-    // WSJT-X moved on: from now on the station is shown again if it is selected
-    udpWorkedCall.clear();
-    udpWorkedContext.clear();
-    return false;
+    // If not, WSJT-X moved on: from now on the station is shown again if it is selected
+    udpStationJustLogged = (_call.toUpper() == lastAddedCall)
+                           && (dataProxy->getBandIdFromFreq(Frequency(_freq)) == lastAddedBandId)
+                           && (dataProxy->getIdFromModeName(_mode) == lastAddedModeId);
+    return udpStationJustLogged;
 }
 
 void MainWindow::slotWSJXstatusFromUDPServer(const int _type, const QString &_dxcall, const double _freq, const QString &_mode,
