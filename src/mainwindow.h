@@ -189,6 +189,7 @@ private slots:
     //void slotOKButtonClicked();
 
     void slotClearButtonClicked(const QString &_func);
+    void slotClearFromUDPServer(const QString &_func);  // Clears the QSO, but keeps the satellite in use
     void slotBandChanged (const QString &_b);
     void slotModeChanged (const QString &_m);
     void slotValidBandsReceived(const QStringList &_b);
@@ -340,6 +341,8 @@ private slots:
                                  const QString &_dx_grid, const QString &_sub_mode);
 
     void slotQSOReceived(const QSO &_qso);
+    // The signal report another station is sending us, as decoded by WSJT-X
+    void slotUDPReportReceived(const QString &_call, const QString &_report, const QDateTime &_dateTime);
 
     //void slotCaptureDebugLogs(const QString &_func, const QString &_msg, DebugLogLevel _level);
     //void slotTakeOverFocus(int _id);
@@ -385,6 +388,25 @@ private:
     bool askToAddQSOReceived(const QSO &_qso);  // Shows a message with the data of the QSO
     void populateFormFromUDPQso(const QSO &_qso, const QDateTime &_arrivalTime);
     void autoLogUDPQso(const QSO &_qso, const QDateTime &_arrivalTime);
+    // WSJT-X knows nothing about satellites and only reports one frequency, so the
+    // satellite, the propagation mode and the RX frequency come from KLog (issue #1170).
+    void addSatelliteDataToUDPQso(QSO &_qso);
+    // WSJT-X keeps reporting the station once the QSO is logged. Returns true while it is
+    // still that same station, band and mode, so it is not shown again as a dupe.
+    bool isStationFromUDPJustLogged(const QString &_call, const double _freq, const QString &_mode);
+    bool udpStationJustLogged = false;  // WSJT-X has not moved on since the last QSO was added
+    // The QSO may be added in KLog before logging it in WSJT-X. When it finally arrives it
+    // must not fill the form again, leaving its date & time for the next QSO.
+    bool isUDPQsoAlreadyAdded(const QSO &_qso);
+    // Last QSO added to the log
+    QString lastAddedCall;
+    int lastAddedBandId = -1;
+    int lastAddedModeId = -1;   // Id of the submode, which is what WSJT-X reports
+    int lastAddedId = -1;
+    QDateTime lastAddedTime;
+    struct UDPReport { QString report; QDateTime dateTime; };
+    QHash<QString, UDPReport> udpReports;   // Reports other stations have sent us, by callsign
+    static constexpr int UDP_RECENT_SECONDS = 600;
 
     void ensureTipsDialog();
     void setLogLevel(const DebugLogLevel _sev);

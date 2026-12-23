@@ -28,6 +28,7 @@
 #include <QtTest>
 #include <QtWidgets>
 #include <QPrinter>
+#include <QSqlQuery>
 #include <QPrintDialog>
 #include <QNetworkRequest>
 #include <QNetworkReply>
@@ -98,17 +99,26 @@ public:
     ~tst_MainWindow();
 
 private slots:
-    //void initTestCase();
+    void initTestCase();
     //void cleanupTestCase();
     void init();
     void test_Constructor();
     void test_focusOrder();
     void test_QSOEntry();
     void test_Settings();
+    void test_UDPOnSatellite_data();
+    void test_UDPOnSatellite();
+    void test_UDPTerrestrial();
+    void test_SetupKeepsSatellite();
+    void test_UDPStationJustLogged();
+    void test_UDPReportReceived();
+    void test_UDPLateQSO();
+    void test_AddOnSatellite_data();
+    void test_AddOnSatellite();
 
 private:
-    MainWindow *mainWindow;
-    World *world;
+    MainWindow *mainWindow = nullptr;
+    World *world = nullptr;
     // qWidget *testCandidate;
 
 public slots:
@@ -117,15 +127,41 @@ public slots:
 
 tst_MainWindow::tst_MainWindow()
 {
-    //MainWindow mw(klogDir, version);
-    Utilities util(Q_FUNC_INFO);
-    DataProxy_SQLite dataProxy("2.4");
-    world = new World(&dataProxy, Q_FUNC_INFO);
-
-    mainWindow = new MainWindow(&dataProxy, world);
+    // Building MainWindow and opening Setup show modal dialogs: with no one to
+    // close them the test would block.
+    QTimer *dialogCloser = new QTimer(this);
+    connect(dialogCloser, &QTimer::timeout, this, []() {
+        if (QDialog *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+            dialog->reject();
+    });
+    dialogCloser->start(200);
 }
 
 tst_MainWindow::~tst_MainWindow(){}
+
+void tst_MainWindow::initTestCase()
+{
+    Utilities util(Q_FUNC_INFO);
+    // This test adds QSOs. In Windows QDir::homePath() ignores USERPROFILE, so the
+    // isolated HOME defined in tests/CMakeLists.txt does not protect the user's log.
+    if (QFile::exists(util.getKLogDBFile()))
+        QSKIP("A KLog DB already exists: the test is not executed to protect it");
+    QVERIFY(QDir().mkpath(util.getHomeDir()));
+    DataBase db(Q_FUNC_INFO, "2.4", util.getKLogDBFile());
+    QVERIFY2(db.createConnection(Q_FUNC_INFO), "The test DB could not be created");
+
+    // MainWindow keeps the pointer, so it has to outlive this function
+    DataProxy_SQLite *dataProxy = new DataProxy_SQLite(Q_FUNC_INFO, "2.4");
+    world = new World(dataProxy, Q_FUNC_INFO);
+
+    // Without the DXCC entities KLog asks to update cty.csv instead of adding a QSO
+    const QString ctyFile = QFINDTESTDATA("../common/cty.csv");
+    QVERIFY2(!ctyFile.isEmpty(), "tests/common/cty.csv not found");
+    QVERIFY(world->recreate(ctyFile));
+    QVERIFY(world->hasSpecialEntities());
+
+    mainWindow = new MainWindow(dataProxy, world);
+}
 
 void tst_MainWindow::init()
 {
@@ -293,6 +329,332 @@ void tst_MainWindow::test_QSOEntry()
 
     // qVERIFY2(mainWindow->mainQSOEntryWidget->getQrz () == "EA4K", "Callsign tested wrong");
     ////qDebug() << Q_FUNC_INFO << " - END";
+}
+
+void tst_MainWindow::test_UDPOnSatellite_data()
+{
+    QTest::addColumn<double>("wsjtxFreq");
+    QTest::addColumn<QString>("expectedBand");
+    QTest::newRow("same band")  << 2400.040 << "13CM";
+    QTest::newRow("other band") << 144.040  << "2M";
+}
+
+void tst_MainWindow::test_UDPOnSatellite()
+{   // Issue #1170
+    QFETCH(double, wsjtxFreq);
+    QFETCH(QString, expectedBand);
+
+    MainWindowInputQSO *qsoTab = mainWindow->QSOTabWidget;
+    mainWindow->upAndRunning = true;
+    mainWindow->manualMode = false;
+    mainWindow->modify = false;
+    mainWindow->satTabWidget->setKeep(false);
+    mainWindow->satTabWidget->setNoSat();
+    mainWindow->satTabWidget->setSatName("QO-100");
+    QVERIFY(mainWindow->othersTabWidget->isSATPropagation());
+    qsoTab->setTXFreq(Frequency(2400.050));
+    qsoTab->setRXFreq(Frequency(10489.550));
+
+    auto verifyUI = [&]() {
+        QVERIFY(mainWindow->othersTabWidget->isSATPropagation());
+        QCOMPARE(mainWindow->satTabWidget->getSatName(), QString("QO-100"));
+        QCOMPARE(qsoTab->getTXFreq().toDouble(), wsjtxFreq);
+        QCOMPARE(qsoTab->getRXFreq().toDouble(), 10489.550);
+        QVERIFY(qsoTab->splitCheckBox->isChecked());
+    };
+
+    mainWindow->slotWSJXstatusFromUDPServer(1, "EA4K", wsjtxFreq, "FT8", "-10", "EA5WA", "IM98", "IN80", QString());
+    verifyUI();
+    if (QTest::currentTestFailed()) return;
+
+    QSO qso;
+    qso.setCall("EA4K");
+    qso.setMode("FT8");
+    qso.setFreq(wsjtxFreq);
+    QSO logged;
+    logged.copy(qso);
+    mainWindow->addSatelliteDataToUDPQso(logged);
+    QCOMPARE(logged.getPropMode(), QString("SAT"));
+    QCOMPARE(logged.getSatName(), QString("QO-100"));
+    QCOMPARE(logged.getFreqTX(), wsjtxFreq);
+    QCOMPARE(logged.getFreqRX(), 10489.550);
+    QCOMPARE(mainWindow->dataProxy->getBandNameFromFreq(logged.getFreqTX()), expectedBand);
+    QCOMPARE(logged.getBandRX(), QString("3CM"));
+
+    mainWindow->populateFormFromUDPQso(qso, QDateTime::currentDateTimeUtc());
+    verifyUI();
+    if (QTest::currentTestFailed()) return;
+
+    mainWindow->slotClearFromUDPServer(Q_FUNC_INFO);
+    verifyUI();
+    if (QTest::currentTestFailed()) return;
+
+    // The whole path: received, logged in the DB and form ready for the next one
+    const int previousId = mainWindow->dataProxy->getLastQSOid();
+    qso.setCall(QString("EA4K/%1").arg(expectedBand == "2M" ? "P" : "M"));
+    qso.setDateTimeOn(QDateTime::currentDateTimeUtc());
+    mainWindow->wsjtxAutoLog = true;
+    mainWindow->slotQSOReceived(qso);
+    mainWindow->wsjtxAutoLog = false;
+    const int newId = mainWindow->dataProxy->getLastQSOid();
+    QVERIFY(newId > previousId);
+    QSqlQuery query(QString("SELECT prop_mode, sat_name, freq, freq_rx FROM log WHERE id=%1").arg(newId));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toString(), QString("SAT"));
+    QCOMPARE(query.value(1).toString(), QString("QO-100"));
+    QCOMPARE(query.value(2).toDouble(), wsjtxFreq);
+    QCOMPARE(query.value(3).toDouble(), 10489.550);
+    verifyUI();
+    QVERIFY(!mainWindow->othersTabWidget->getKeep());
+}
+
+void tst_MainWindow::test_UDPTerrestrial()
+{   // Without satellite WSJT-X still drives both frequencies
+    mainWindow->upAndRunning = true;
+    mainWindow->manualMode = false;
+    mainWindow->modify = false;
+    mainWindow->satTabWidget->setNoSat();
+    QVERIFY(!mainWindow->othersTabWidget->isSATPropagation());
+
+    mainWindow->slotWSJXstatusFromUDPServer(1, "EA4K", 14.074, "FT8", "-10", "EA5WA", "IM98", "IN80", QString());
+    QCOMPARE(mainWindow->QSOTabWidget->getTXFreq().toDouble(), 14.074);
+    QCOMPARE(mainWindow->QSOTabWidget->getRXFreq().toDouble(), 14.074);
+
+    QSO qso;
+    qso.setFreq(14.074);
+    mainWindow->addSatelliteDataToUDPQso(qso);
+    QVERIFY(qso.getPropMode().isEmpty());
+    QVERIFY(qso.getSatName().isEmpty());
+}
+
+void tst_MainWindow::test_SetupKeepsSatellite()
+{   // Issue #1170: accepting the Setup reloads the satellites
+    MainWindowInputQSO *qsoTab = mainWindow->QSOTabWidget;
+    mainWindow->upAndRunning = true;
+    mainWindow->manualMode = false;
+    mainWindow->modify = false;
+    mainWindow->satTabWidget->setNoSat();
+    mainWindow->satTabWidget->setSatName("QO-100");
+    qsoTab->setTXFreq(Frequency(2400.050));
+    qsoTab->setRXFreq(Frequency(10489.550));
+
+    mainWindow->slotSetupDialogFinished(QDialog::Accepted);
+    mainWindow->slotWSJXstatusFromUDPServer(1, "EA4K", 2400.040, "FT8", "-10", "EA5WA", "IM98", "IN80", QString());
+
+    QCOMPARE(mainWindow->satTabWidget->getSatName(), QString("QO-100"));
+    QVERIFY(mainWindow->othersTabWidget->isSATPropagation());
+    QVERIFY(qsoTab->splitCheckBox->isChecked());
+    QCOMPARE(qsoTab->getTXFreq().toDouble(), 2400.040);
+    QCOMPARE(qsoTab->getRXFreq().toDouble(), 10489.550);
+
+    mainWindow->satTabWidget->setNoSat();
+    mainWindow->satTabWidget->refreshData();
+    QVERIFY(!mainWindow->othersTabWidget->isSATPropagation());
+}
+
+void tst_MainWindow::test_UDPStationJustLogged()
+{   // WSJT-X keeps sending the station after the QSO is logged
+    mainWindow->upAndRunning = true;
+    mainWindow->manualMode = false;
+    mainWindow->modify = false;
+    mainWindow->satTabWidget->setNoSat();
+    MainQSOEntryWidget *entry = mainWindow->mainQSOEntryWidget;
+
+    auto status = [&](const QString &call, double freq, const QString &mode) {
+        mainWindow->slotWSJXstatusFromUDPServer(1, call, freq, mode, "-10", "EA5WA", "IM98", "IN80", QString());
+    };
+    auto logQSO = [&](const QString &mode) {
+        QSO qso;
+        qso.setCall("EA4K");
+        qso.setMode(mode);
+        qso.setFreq(14.074);
+        qso.setDateTimeOn(QDateTime::currentDateTimeUtc());
+        const int previousId = mainWindow->dataProxy->getLastQSOid();
+        mainWindow->dupeSlotInSeconds = 0;
+        mainWindow->wsjtxAutoLog = true;
+        mainWindow->slotQSOReceived(qso);
+        mainWindow->wsjtxAutoLog = false;
+        QVERIFY(mainWindow->dataProxy->getLastQSOid() > previousId);
+        QCOMPARE(entry->getQrz(), QString());
+    };
+    auto logIt = [&]() {
+        logQSO("FT8");
+        if (QTest::currentTestFailed()) return;
+        status("EA4K", 14.074, "FT8");
+        status("EA4K", 14.075, "FT8");
+        QCOMPARE(entry->getQrz(), QString());       // Still the same QSO: not shown
+    };
+
+    status("EA4K", 14.074, "FT8");
+    QCOMPARE(entry->getQrz(), QString("EA4K"));
+
+    logIt();
+    if (QTest::currentTestFailed()) return;
+    status("EA1RX", 14.074, "FT8");                 // Another station...
+    QCOMPARE(entry->getQrz(), QString("EA1RX"));
+    status("EA4K", 14.074, "FT8");                  // ... and back to the first one
+    QCOMPARE(entry->getQrz(), QString("EA4K"));
+
+    QTest::qWait(1100);
+    logIt();
+    if (QTest::currentTestFailed()) return;
+    status("EA4K", 7.074, "FT8");                   // Same station, another band
+    QCOMPARE(entry->getQrz(), QString("EA4K"));
+
+    QTest::qWait(1100);
+    logIt();
+    if (QTest::currentTestFailed()) return;
+    status(QString(), 14.074, "FT8");               // Cleared and selected again
+    status("EA4K", 14.074, "FT8");
+    QCOMPARE(entry->getQrz(), QString("EA4K"));
+
+    QTest::qWait(1100);
+    logQSO("SSB");                                  // Not worked with WSJT-X...
+    if (QTest::currentTestFailed()) return;
+    status("EA4K", 14.074, "FT8");                  // ... so the first Status is another QSO
+    QCOMPARE(entry->getQrz(), QString("EA4K"));
+
+    QTest::qWait(1100);
+    logQSO("FT4");                                  // A submode, WSJT-X only sends its name
+    if (QTest::currentTestFailed()) return;
+    status("EA4K", 14.074, "FT4");
+    QCOMPARE(entry->getQrz(), QString());
+    status("EA4K", 14.074, "FT8");
+    QCOMPARE(entry->getQrz(), QString("EA4K"));
+}
+
+void tst_MainWindow::test_UDPReportReceived()
+{   // WSJT-X sends the report we receive in the decodes, not in the Status
+    mainWindow->upAndRunning = true;
+    mainWindow->manualMode = false;
+    mainWindow->modify = false;
+    mainWindow->satTabWidget->setNoSat();
+    MainQSOEntryWidget *entry = mainWindow->mainQSOEntryWidget;
+    MainWindowInputQSO *qsoTab = mainWindow->QSOTabWidget;
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+
+    auto status = [&](const QString &call) {
+        mainWindow->slotWSJXstatusFromUDPServer(1, call, 14.074, "FT8", "-10", "EA5WA", "IM98", "IN80", QString());
+    };
+
+    entry->setDateTime(now.addSecs(-7200));         // Left by a previous QSO
+    status("EA7ZZ");
+    QVERIFY(qAbs(entry->getDateTime().secsTo(now)) < 120);
+    QCOMPARE(qsoTab->getRSTRX(), QString("0"));
+    mainWindow->slotUDPReportReceived("EA1RX", "-15", now);     // Not the one in the form...
+    QCOMPARE(qsoTab->getRSTRX(), QString("0"));
+    mainWindow->slotUDPReportReceived("EA7ZZ", "-06", now);
+    QCOMPARE(qsoTab->getRSTRX(), QString("-06"));
+    status("EA7ZZ");
+    QCOMPARE(qsoTab->getRSTRX(), QString("-06"));
+
+    status("EA1RX");                                // ... but it is used when it is selected
+    QCOMPARE(qsoTab->getRSTRX(), QString("-15"));
+    status("EA3ABC");
+    QCOMPARE(qsoTab->getRSTRX(), QString("0"));
+    mainWindow->slotUDPReportReceived("EA3ABC", "+03", now.addSecs(-3600));     // Replayed decode
+    QCOMPARE(qsoTab->getRSTRX(), QString("0"));
+}
+
+void tst_MainWindow::test_UDPLateQSO()
+{   // The QSO is added in KLog before logging it in WSJT-X. A station not used by the
+    // other tests, or the QSO would be a dupe of theirs.
+    mainWindow->upAndRunning = true;
+    mainWindow->manualMode = false;
+    mainWindow->modify = false;
+    mainWindow->wsjtxAutoLog = false;
+    mainWindow->satTabWidget->setNoSat();
+    MainQSOEntryWidget *entry = mainWindow->mainQSOEntryWidget;
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+
+    mainWindow->slotWSJXstatusFromUDPServer(1, "EA7ZY", 14.074, "FT8", "-10", "EA5WA", "IM98", "IN80", QString());
+    mainWindow->slotUDPReportReceived("EA7ZY", "-06", now);
+    const int previousId = mainWindow->dataProxy->getLastQSOid();
+    entry->slotOKButtonClicked();
+    const int newId = mainWindow->dataProxy->getLastQSOid();
+    QVERIFY(newId > previousId);
+    QSqlQuery query(QString("SELECT rst_rcvd FROM log WHERE id=%1").arg(newId));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toString(), QString("-06"));
+
+    auto logInWSJTX = [&](const QString &mode) {
+        mainWindow->statusBar()->clearMessage();
+        QSO late;
+        late.setCall("EA7ZY");
+        late.setMode(mode);
+        late.setFreq(14.074);
+        late.setDateTimeOn(now.addSecs(-3600));
+        mainWindow->slotQSOReceived(late);
+    };
+
+    logInWSJTX("FT8");                              // The same QSO: skipped, but not silently
+    QCOMPARE(entry->getQrz(), QString());
+    QVERIFY(qAbs(entry->getDateTime().secsTo(now)) < 120);
+    QCOMPARE(mainWindow->dataProxy->getLastQSOid(), newId);
+    QVERIFY(mainWindow->statusBar()->currentMessage().contains("EA7ZY"));
+
+    logInWSJTX("FT4");                              // Same call and band, another mode
+    QCOMPARE(entry->getQrz(), QString("EA7ZY"));
+    QCOMPARE(entry->getMode(), QString("FT4"));
+    mainWindow->slotClearButtonClicked(Q_FUNC_INFO);
+    QCOMPARE(entry->getQrz(), QString());
+
+    QVERIFY(query.exec(QString("DELETE FROM log WHERE id=%1").arg(newId)));
+    logInWSJTX("FT8");                              // Deleted in KLog and logged again
+    QCOMPARE(entry->getQrz(), QString("EA7ZY"));
+    mainWindow->slotClearButtonClicked(Q_FUNC_INFO);
+}
+
+void tst_MainWindow::test_AddOnSatellite_data()
+{
+    QTest::addColumn<bool>("keep");
+    QTest::addColumn<QString>("call");
+    QTest::newRow("keep this data") << true << "EA7ZX";
+    QTest::newRow("do not keep") << false << "EA7ZW";
+}
+
+void tst_MainWindow::test_AddOnSatellite()
+{   // Clicking Add, the satellite is only kept if the user asks for it
+    QFETCH(bool, keep);
+    QFETCH(QString, call);
+    mainWindow->upAndRunning = true;
+    mainWindow->manualMode = false;
+    mainWindow->modify = false;
+    mainWindow->wsjtxAutoLog = false;
+    MainWindowInputQSO *qsoTab = mainWindow->QSOTabWidget;
+
+    const QList<QCheckBox *> keepBoxes = mainWindow->satTabWidget->findChildren<QCheckBox *>();
+    QCOMPARE(keepBoxes.count(), 1);                 // Keep this data
+    mainWindow->satTabWidget->setNoSat();
+    keepBoxes.first()->setChecked(keep);
+    mainWindow->satTabWidget->setSatName("QO-100");
+    mainWindow->slotSetPropModeFromSat("SAT", keep);
+    qsoTab->setRXFreq(Frequency(10489.550));
+
+    auto status = [&](const QString &_call) {
+        mainWindow->slotWSJXstatusFromUDPServer(1, _call, 2400.040, "FT8", "-10", "EA5WA", "IM98", "IN80", QString());
+    };
+    status(call);
+    const int previousId = mainWindow->dataProxy->getLastQSOid();
+    mainWindow->mainQSOEntryWidget->slotOKButtonClicked();
+    const int newId = mainWindow->dataProxy->getLastQSOid();
+    QVERIFY(newId > previousId);
+    QSqlQuery query(QString("SELECT prop_mode, sat_name FROM log WHERE id=%1").arg(newId));
+    QVERIFY(query.next());
+    QCOMPARE(query.value(0).toString(), QString("SAT"));
+    QCOMPARE(query.value(1).toString(), QString("QO-100"));
+
+    status("EA1RX");                                // The next QSO
+    QCOMPARE(mainWindow->othersTabWidget->isSATPropagation(), keep);
+    QCOMPARE(mainWindow->satTabWidget->getSatName(), keep ? QString("QO-100") : QString());
+    QCOMPARE(qsoTab->getTXFreq().toDouble(), 2400.040);
+    if (keep)
+        QCOMPARE(qsoTab->getRXFreq().toDouble(), 10489.550);
+
+    keepBoxes.first()->setChecked(false);
+    mainWindow->othersTabWidget->setKeep(false);
+    mainWindow->satTabWidget->setNoSat();
+    mainWindow->slotClearButtonClicked(Q_FUNC_INFO);
 }
 
 QTEST_MAIN(tst_MainWindow)

@@ -52,6 +52,9 @@ private slots:
     void test_ParseDecodeDatagramWithoutStatus();
     void test_ParseLowConfidenceDecodeDatagram();
     void test_ReplayIsRequestedToWSJTX();
+    void test_ReportFromDecodedText();
+    void test_ParseReportReceived();
+    void test_UTCFlaggedAsLocal();
 
 private:
     // Builds a datagram exactly as WSJT-X serializes it
@@ -341,6 +344,52 @@ void tst_UDPServer::test_ReplayIsRequestedToWSJTX()
     QCOMPARE(id, QByteArray("WSJT-X"));
 
     QVERIFY(server.stop());
+}
+
+void tst_UDPServer::test_ReportFromDecodedText()
+{
+    WSJTXDecodedStation station = UDPServer::stationFromDecodedText("EA4K W1AW -06");
+    QCOMPARE(station.report, QString("-06"));
+    QCOMPARE(station.reportTo, QString("EA4K"));
+    QCOMPARE(UDPServer::stationFromDecodedText("EA4K W1AW R+05").report, QString("+05"));
+    QCOMPARE(UDPServer::stationFromDecodedText("EA4K <PJ4/W1AW> R-12").report, QString("-12"));
+
+    // Neither locators nor the end of the QSO are reports
+    QVERIFY(UDPServer::stationFromDecodedText("EA4K W1AW FN31").report.isEmpty());
+    QVERIFY(UDPServer::stationFromDecodedText("EA4K W1AW RR73").report.isEmpty());
+    QVERIFY(UDPServer::stationFromDecodedText("EA4K W1AW 73").report.isEmpty());
+    QVERIFY(UDPServer::stationFromDecodedText("CQ W1AW FN31").report.isEmpty());
+
+    // The report of the fox is for the second hound
+    station = UDPServer::stationFromDecodedText("W1AW RR73; EA4K <KH1/KH7Z> -08");
+    QCOMPARE(station.report, QString("-08"));
+    QCOMPARE(station.reportTo, QString("EA4K"));
+}
+
+void tst_UDPServer::test_ParseReportReceived()
+{
+    UDPServer server;
+    server.realtime = true;
+    QSignalSpy spy(&server, &UDPServer::reportReceived);
+    server.parse(statusDatagram(14074000, "FT8", "EA4K"));
+    server.parse(decodeDatagram("EA4K W1AW R-09", "~", -12, 1500));
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.at(0).at(0).toString(), QString("W1AW"));
+    QCOMPARE(spy.at(0).at(1).toString(), QString("-09"));
+
+    server.parse(decodeDatagram("K1ABC W1AW -15", "~", -12, 1500));  // For another station
+    server.parse(decodeDatagram("EA4K W1AW FN31", "~", -12, 1500));
+    QCOMPARE(spy.count(), 1);
+}
+
+void tst_UDPServer::test_UTCFlaggedAsLocal()
+{
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    QVERIFY(!UDPServer::isUTCFlaggedAsLocal(now, now));
+    QVERIFY(!UDPServer::isUTCFlaggedAsLocal(now.toLocalTime(), now));   // Really a local time
+    // Where the local time is UTC both readings are the same
+    if (now.toLocalTime().offsetFromUtc() != 0)
+        QVERIFY(UDPServer::isUTCFlaggedAsLocal(QDateTime(now.date(), now.time()), now));
 }
 
 QTEST_MAIN(tst_UDPServer)

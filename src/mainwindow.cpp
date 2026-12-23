@@ -708,10 +708,11 @@ void MainWindow::createActionsCommon(){
     // UDPLogServer - WSJT-x
     connect(UDPLogServer, SIGNAL(status_update(int, QString, double, QString, QString, QString, QString, QString, QString)), this, SLOT(slotWSJXstatusFromUDPServer(int, QString, double, QString, QString, QString, QString, QString, QString) ) );
 
-    connect(UDPLogServer, SIGNAL(clearSignal(QString)), this, SLOT(slotClearButtonClicked(QString) ) );
+    connect(UDPLogServer, SIGNAL(clearSignal(QString)), this, SLOT(slotClearFromUDPServer(QString) ) );
     connect(UDPLogServer, SIGNAL(logged(QSO)), this, SLOT(slotQSOReceived(QSO) ) );
     // Every station WSJT-X decodes goes to the DX Assistant
     connect(UDPLogServer, &UDPServer::stationDecoded, this, &MainWindow::slotWSJTXStationDecoded);
+    connect(UDPLogServer, &UDPServer::reportReceived, this, &MainWindow::slotUDPReportReceived);
 
     connect(this, SIGNAL(queryError(QString, QString, QString, QString)), this, SLOT(slotQueryErrorManagement(QString, QString, QString, QString)) );
 
@@ -1167,6 +1168,13 @@ void MainWindow::actionsJustAfterAddingOneQSO(const QSO& _qso)
     {
          //qDebug() << Q_FUNC_INFO << " -  Not Modifying " ;
         lastId = dataProxy->getLastQSOid();
+        lastAddedCall   = _qso.getCall().toUpper();
+        lastAddedBandId = dataProxy->getIdFromBandName(_qso.getBand());
+        lastAddedModeId = dataProxy->getSubModeIdFromQSO(_qso);
+        lastAddedTime   = QDateTime::currentDateTimeUtc();
+        lastAddedId     = lastId;
+        udpStationJustLogged = true;
+        udpReports.remove(lastAddedCall);
         if (lastId>=0)
         {
              //qDebug() << Q_FUNC_INFO << " -  Lastid: "<< QString::number(lastId) ;
@@ -2328,6 +2336,21 @@ void MainWindow::slotClearButtonClicked(const QString &_func)
       //qDebug() << Q_FUNC_INFO << " - currentMode = " << QString::number(currentMode) ;
     logEvent(Q_FUNC_INFO, "END", Debug);
       //qDebug() << Q_FUNC_INFO << " - END" ;
+}
+
+void MainWindow::slotClearFromUDPServer(const QString &_func)
+{
+    // The user did not ask for this clear, so it must not end a satellite session:
+    // the propagation mode is kept, whatever the "keep" checkbox says (issue #1170).
+    // While editing a QSO, slotClearButtonClicked restores the previous one instead.
+    const bool keepSat = !modify && othersTabWidget->isSATPropagation();
+    const bool previousKeep = othersTabWidget->getKeep();
+
+    if (keepSat)
+        othersTabWidget->setKeep(true);
+    slotClearButtonClicked(_func);
+    if (keepSat)
+        othersTabWidget->setKeep(previousKeep);
 }
 
 void MainWindow::clearUIDX(bool _full)
@@ -6288,8 +6311,44 @@ void MainWindow::slotShowQSOsFromDXCCWidget(QList<int> _qsos)
     logEvent(Q_FUNC_INFO, "END", Debug);
 }
 
+bool MainWindow::isUDPQsoAlreadyAdded(const QSO &_qso)
+{
+    return lastAddedTime.isValid()
+           && (_qso.getCall().toUpper() == lastAddedCall)
+           && (dataProxy->getBandIdFromFreq(_qso.getFreqTX()) == lastAddedBandId)
+           && (dataProxy->getSubModeIdFromQSO(_qso) == lastAddedModeId)
+           && (lastAddedTime.secsTo(QDateTime::currentDateTimeUtc()) < UDP_RECENT_SECONDS)
+           // The user may have deleted it to log it again
+           && (dataProxy->getCallFromId(lastAddedId).toUpper() == lastAddedCall);
+}
+
+void MainWindow::slotUDPReportReceived(const QString &_call, const QString &_report, const QDateTime &_dateTime)
+{
+    // WSJT-X may replay old decodes: those reports are from previous QSOs
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (_dateTime.secsTo(now) >= UDP_RECENT_SECONDS)
+        return;
+    udpReports.removeIf([&now](QHash<QString, UDPReport>::iterator it)
+    {
+        return it.value().dateTime.secsTo(now) >= UDP_RECENT_SECONDS;
+    });
+
+    // The station may not be selected in WSJT-X yet, so the report is always kept
+    const QString call = _call.toUpper();
+    udpReports.insert(call, {_report, _dateTime});
+    if (!modify && !manualMode && (mainQSOEntryWidget->getQrz().toUpper() == call))
+        QSOTabWidget->setRSTRX(_report);
+}
+
 void MainWindow::slotQSOReceived(const QSO &_qso)
 {
+    if (!wsjtxAutoLog && isUDPQsoAlreadyAdded(_qso))
+    {
+        statusBar()->showMessage(tr("The QSO with %1 received from WSJT-X was already in the log: not added again.").arg(_qso.getCall()), 10000);
+        logEvent(Q_FUNC_INFO, "END - Already added", Debug);
+        return;
+    }
+
     udpLoggedCall    = _qso.getCall();
     udpLoggedName    = _qso.getName();
     udpLoggedLocator = _qso.getGridSquare();
@@ -6331,11 +6390,49 @@ void MainWindow::populateFormFromUDPQso(const QSO &_qso, const QDateTime &_arriv
 
     mainQSOEntryWidget->setQRZ(_qso.getCall());
     const QString udpBand = dataProxy->getBandNameFromFreq(_qso.getFreqTX());
-    if (!udpBand.isEmpty())
+    if (othersTabWidget->isSATPropagation())
+    { // On satellite only the TX frequency is updated (issue #1170)
+        if (_qso.getFreqTX() > 0)
+            QSOTabWidget->setTXFreq(Frequency(_qso.getFreqTX()));
+    }
+    else if (!udpBand.isEmpty())
         mainQSOEntryWidget->setBand(udpBand);
     const QString udpMode = _qso.getSubmode().isEmpty() ? _qso.getMode() : _qso.getSubmode();
     if (!udpMode.isEmpty())
         mainQSOEntryWidget->setMode(udpMode);
+}
+
+void MainWindow::addSatelliteDataToUDPQso(QSO &_qso)
+{
+    QString satName;
+    QString satMode;
+    Frequency freqRX;
+
+    if (modify)
+    { // The UI shows the QSO being edited, the operation in progress is in the backup
+        if (backupQSO->getPropMode() != "SAT")
+            return;
+        satName = backupQSO->getSatName();
+        satMode = backupQSO->getSatMode();
+        freqRX  = Frequency(backupQSO->getFreqRX());
+    }
+    else
+    {
+        if (!othersTabWidget->isSATPropagation())
+            return;
+        satName = satTabWidget->getSatName();
+        satMode = satTabWidget->getSatMode();
+        freqRX  = QSOTabWidget->getRXFreq();
+    }
+    if (satName.isEmpty())
+        return;     // KLog does not accept SAT QSOs without satellite
+
+    _qso.setSatName(satName);   // It also sets the propagation mode to SAT
+    _qso.setSatMode(satMode);
+
+    // The TX frequency is the one received from WSJT-X
+    _qso.setFreqRX(freqRX.toDouble());
+    _qso.setBandRX(dataProxy->getBandNameFromFreq(freqRX));
 }
 
 void MainWindow::autoLogUDPQso(const QSO &_qso, const QDateTime &_arrivalTime)
@@ -6346,6 +6443,8 @@ void MainWindow::autoLogUDPQso(const QSO &_qso, const QDateTime &_arrivalTime)
 
     if (!q.getDateTimeOn().isValid())
         q.setDateTimeOn(_arrivalTime);
+
+    addSatelliteDataToUDPQso(q);
 
     if (q.getBand().isEmpty())
         q.setBand(dataProxy->getBandNameFromFreq(q.getFreqTX()));
@@ -6370,7 +6469,7 @@ void MainWindow::autoLogUDPQso(const QSO &_qso, const QDateTime &_arrivalTime)
         udpLoggedCall    = q.getCall();
         udpLoggedName    = q.getName();
         udpLoggedLocator = q.getGridSquare();
-        slotClearButtonClicked(Q_FUNC_INFO);
+        slotClearFromUDPServer(Q_FUNC_INFO);
         if (!udpLoggedName.isEmpty())
             QSOTabWidget->setName(udpLoggedName);
         if (!udpLoggedLocator.isEmpty())
@@ -6522,6 +6621,18 @@ bool MainWindow::checkIfNewMode(const QString &_mode)
     return false;
 }
 
+bool MainWindow::isStationFromUDPJustLogged(const QString &_call, const double _freq, const QString &_mode)
+{
+    if (!udpStationJustLogged)
+        return false;
+
+    // If not, WSJT-X moved on: from now on the station is shown again if it is selected
+    udpStationJustLogged = (_call.toUpper() == lastAddedCall)
+                           && (dataProxy->getBandIdFromFreq(Frequency(_freq)) == lastAddedBandId)
+                           && (dataProxy->getIdFromModeName(_mode) == lastAddedModeId);
+    return udpStationJustLogged;
+}
+
 void MainWindow::slotWSJXstatusFromUDPServer(const int _type, const QString &_dxcall, const double _freq, const QString &_mode,
                                              const QString &_report, const QString &_de_call, const QString &_de_grid,
                                              const QString &_dx_grid, const QString &_sub_mode)
@@ -6537,6 +6648,8 @@ void MainWindow::slotWSJXstatusFromUDPServer(const int _type, const QString &_dx
         logEvent(Q_FUNC_INFO, "END-1", Debug);
         return;
     }
+    // It has to be checked even if the call is empty: it means that the user cleared it in WSJT-X
+    const bool justLogged = isStationFromUDPJustLogged(_dxcall, _freq, _mode);
     Callsign callsign(_dxcall);
     if (!callsign.isValid())
         return;
@@ -6558,6 +6671,7 @@ void MainWindow::slotWSJXstatusFromUDPServer(const int _type, const QString &_dx
         noMoreModeErrorShown = checkIfNewMode(_mode);
     }
     Locator locator;
+    const bool newStation = (mainQSOEntryWidget->getQrz().toUpper() != _dxcall.toUpper());
 
     switch (_type)
     {
@@ -6568,6 +6682,14 @@ void MainWindow::slotWSJXstatusFromUDPServer(const int _type, const QString &_dx
       //qDebug() << "MainWindow::slotStatusFromUDPServer: -   type = " << QString::number(_type) << " - OUT - Status" ;
              //qDebug() << Q_FUNC_INFO << " - calling setQRZ-3" ;
 
+             if (justLogged)
+                 break;
+
+             if (newStation)
+             { // Do not use the date & time of the previous QSO
+                 mainQSOEntryWidget->setFreezeTime(false);
+                 mainQSOEntryWidget->setDateTime(QDateTime::currentDateTimeUtc());
+             }
              mainQSOEntryWidget->setQRZ(_dxcall);
              if ((!noMoreModeErrorShown) && (dataProxy->getIdFromModeName(_mode)>0) )
              {
@@ -6576,11 +6698,20 @@ void MainWindow::slotWSJXstatusFromUDPServer(const int _type, const QString &_dx
              }
        //qDebug() << "MainWindow::slotWSJXstatusFromUDPServer updating txFreqSpinBox" << QString::number(_freq) ;
              QSOTabWidget->setTXFreq (_freq);
-             QSOTabWidget->setRXFreq (_freq);
+             // On satellite only the TX frequency is updated (issue #1170)
+             if (!othersTabWidget->isSATPropagation())
+                 QSOTabWidget->setRXFreq (_freq);
             if (locator.isValidLocator(_dx_grid))
                 slotUpdateLocator(_dx_grid);
             if (!_report.isEmpty())
                 QSOTabWidget->setRSTTX (_report);
+            if (newStation)
+            { // Neither the report received from the previous station
+                const UDPReport received = udpReports.value(_dxcall.toUpper());
+                const bool recent = received.dateTime.isValid()
+                        && (received.dateTime.secsTo(QDateTime::currentDateTimeUtc()) < UDP_RECENT_SECONDS);
+                QSOTabWidget->setRSTRX(recent ? received.report : util->getDefaultRST(_mode));
+            }
 
             if(locator.isValidLocator(_de_grid))
                 myDataTabWidget->setMyLocator(_de_grid);
