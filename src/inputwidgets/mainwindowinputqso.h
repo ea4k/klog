@@ -41,6 +41,7 @@ class MainWindowInputQSO : public QWidget
 {
     Q_OBJECT
     friend class tst_MainWindowInputQSO;
+    friend class tst_MainWindow;
 
 public:
     explicit MainWindowInputQSO(DataProxy_SQLite *dp, QWidget *parent = nullptr);

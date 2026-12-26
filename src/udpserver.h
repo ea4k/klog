@@ -73,6 +73,8 @@ struct WSJTXDecodedStation
     QString caller;           // Station that transmitted the decoded message
     QString remoteStation;    // Station being called; empty when calling CQ
     bool    callingCQ = false;
+    QString report;           // Signal report the caller is sending, like "-06"
+    QString reportTo;         // Station that report is for
 
     bool isEmpty() const { return caller.isEmpty(); }
 };
@@ -110,6 +112,9 @@ private:
     static QString modeFromDecodeChar(const QString &_mode);
     // When a decode was made, out of the UTC time WSJT-X gives for it
     static QDateTime decodeDateTime(const QTime &_time, const QDateTime &_nowUtc);
+    // JTDX sends the UTC date & time of the QSOs flagged as local time, so they would be
+    // converted twice. True if that is the reading of _dateTime that is closer to now.
+    static bool isUTCFlaggedAsLocal(const QDateTime &_dateTime, const QDateTime &_nowUtc);
 
     QNetworkInterface networkInterface;
     QUdpSocket *socketServer;
@@ -160,6 +165,9 @@ signals:
     void stationDecoded(const QString &_caller, const QString &_remoteStation,
                         const double _freq, const QString &_mode, const int _snr,
                         const bool _callingCQ, const QDateTime &_dateTime);
+
+    // Another station is sending us our signal report
+    void reportReceived(const QString &_call, const QString &_report, const QDateTime &_dateTime);
 
     void clearSignal(QString _func);
 
