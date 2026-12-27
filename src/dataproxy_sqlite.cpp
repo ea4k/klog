@@ -8850,11 +8850,11 @@ QList<QSO*> DataProxy_SQLite::getSatDXCCStats(int _log)
 
     if (doesThisLogExist(_log))
     {
-        stringQuery = QString("SELECT call, qso_date, band.name AS bandname, mode.submode AS modename, entity.name AS entityname, log.dxcc AS dxcc, lotw_qsl_rcvd, qsl_rcvd, sat_name FROM log, entity, band, mode WHERE log.dxcc <>'' AND sat_name <>'' AND log.dxcc=entity.dxcc AND log.bandid=band.id AND log.modeid=mode.id AND lognumber='%1' ORDER BY entity.name").arg(_log);
+        stringQuery = QString("SELECT call, qso_date, band.name AS bandname, mode.submode AS modename, entity.name AS entityname, log.dxcc AS dxcc, lotw_qsl_rcvd, qsl_rcvd, sat_name FROM log, entity, band, mode WHERE log.dxcc <>'' AND sat_name <>'' AND log.dxcc=entity.dxcc AND log.bandid=band.id AND mode.id=COALESCE(NULLIF(log.submode, ''), log.modeid) AND lognumber='%1' ORDER BY entity.name").arg(_log);
     }
     else
     {
-        stringQuery = QString("SELECT call, qso_date, band.name AS bandname, mode.submode AS modename, entity.name AS entityname, log.dxcc AS dxcc, lotw_qsl_rcvd, qsl_rcvd, sat_name FROM log, entity, band, mode WHERE log.dxcc <>'' AND sat_name <>'' AND log.dxcc=entity.dxcc AND log.bandid=band.id AND log.modeid=mode.id ORDER BY entity.name");
+        stringQuery = QString("SELECT call, qso_date, band.name AS bandname, mode.submode AS modename, entity.name AS entityname, log.dxcc AS dxcc, lotw_qsl_rcvd, qsl_rcvd, sat_name FROM log, entity, band, mode WHERE log.dxcc <>'' AND sat_name <>'' AND log.dxcc=entity.dxcc AND log.bandid=band.id AND mode.id=COALESCE(NULLIF(log.submode, ''), log.modeid) ORDER BY entity.name");
     }
 
     QSqlQuery query;
@@ -8881,7 +8881,7 @@ QList<QSO*> DataProxy_SQLite::getSatDXCCStats(int _log)
         _qso->setCall(query.value(rec.indexOf("call")).toString());
         _qso->setDateTimeOn(util->getDateTimeFromSQLiteString(query.value(rec.indexOf("qso_date")).toString()));
         _qso->setBand(query.value(rec.indexOf("bandname")).toString());
-        _qso->setMode(query.value(rec.indexOf("modename")).toString());
+        _qso->setSubmode(query.value(rec.indexOf("modename")).toString());    // It also sets the mode
         _qso->setSatName(query.value(rec.indexOf("sat_name")).toString());
         _qso->setDXCC(query.value(rec.indexOf("dxcc")).toInt());
         _qso->setLoTWQSL_RCVD(query.value(rec.indexOf("lotw_qsl_rcvd")).toString());
@@ -8902,12 +8902,12 @@ QList<QSO *> DataProxy_SQLite::getGridStats(int _log)
     if (doesThisLogExist(_log))
     {
         //qDebug() << Q_FUNC_INFO <<  ":: log exists " ;
-        stringQuery = QString("SELECT call, substr(gridsquare, 1, 4), bandid, modeid, lotw_qsl_rcvd, qsl_rcvd from log where gridsquare <>'' AND lognumber='%1'").arg(_log);
+        stringQuery = QString("SELECT call, substr(gridsquare, 1, 4), bandid, COALESCE(NULLIF(submode, ''), modeid) AS submodeid, lotw_qsl_rcvd, qsl_rcvd from log where gridsquare <>'' AND lognumber='%1'").arg(_log);
     }
     else
     {
         //qDebug() << Q_FUNC_INFO <<  ": log does not exist " ;
-        stringQuery = QString("SELECT call, substr(gridsquare, 1, 4), bandid, modeid, lotw_qsl_rcvd, qsl_rcvd from log where gridsquare <>''");
+        stringQuery = QString("SELECT call, substr(gridsquare, 1, 4), bandid, COALESCE(NULLIF(submode, ''), modeid) AS submodeid, lotw_qsl_rcvd, qsl_rcvd from log where gridsquare <>''");
     }
 
     QSqlQuery query;
@@ -8927,7 +8927,7 @@ QList<QSO *> DataProxy_SQLite::getGridStats(int _log)
         while(query.next())
         {
             if (query.isValid())
-            {// call, substr(gridsquare, 1, 4), bandid, modeid, lotw_qsl_rcvd, qsl_rcvd
+            {// call, substr(gridsquare, 1, 4), bandid, submodeid, lotw_qsl_rcvd, qsl_rcvd
                 int nameCol;
                 QSO *_qso = new QSO;
                 _qso->clear();
@@ -8943,10 +8943,8 @@ QList<QSO *> DataProxy_SQLite::getGridStats(int _log)
                 //qDebug() << Q_FUNC_INFO <<  ": bandid" << QString::number((query.value(nameCol)).toInt());
                 _qso->setBand(getNameFromBandId((query.value(nameCol)).toInt()));
 
-                nameCol = rec.indexOf("modeid");
-                //qDebug() << Q_FUNC_INFO <<  ": modeid" << QString::number((query.value(nameCol)).toInt());
-                //_qso->setMode(getNameFromModeId((query.value(nameCol)).toInt()));     // SetMode sets also submode
-                _qso->setMode (getSubModeFromId ((query.value(nameCol)).toInt()));   // SetMode sets also submode
+                nameCol = rec.indexOf("submodeid");
+                _qso->setSubmode(getSubModeFromId((query.value(nameCol)).toInt()));    // It also sets the mode
 
                 nameCol = rec.indexOf("lotw_qsl_rcvd");
                 _qso->setLoTWQSL_RCVD((query.value(nameCol)).toString());
@@ -8982,12 +8980,12 @@ QList<QSO *> DataProxy_SQLite::getSatGridStats(int _log)
     if (doesThisLogExist(_log))
     {
         //qDebug() << Q_FUNC_INFO << " - log exists " ;
-        stringQuery = QString("SELECT call, qso_date, bandid, modeid, substr(gridsquare, 1, 4), lotw_qsl_rcvd, qsl_rcvd, sat_name from log where gridsquare <>''  AND sat_name <>'' AND lognumber='%1'").arg(_log);
+        stringQuery = QString("SELECT call, qso_date, bandid, COALESCE(NULLIF(submode, ''), modeid) AS submodeid, substr(gridsquare, 1, 4), lotw_qsl_rcvd, qsl_rcvd, sat_name from log where gridsquare <>''  AND sat_name <>'' AND lognumber='%1'").arg(_log);
     }
     else
     {
         //qDebug() << Q_FUNC_INFO << " - log does not exist " ;
-        stringQuery = QString("SELECT call, qso_date, bandid, modeid, substr(gridsquare, 1, 4), lotw_qsl_rcvd, qsl_rcvd, sat_name from log where gridsquare <>''  AND sat_name <>''");
+        stringQuery = QString("SELECT call, qso_date, bandid, COALESCE(NULLIF(submode, ''), modeid) AS submodeid, substr(gridsquare, 1, 4), lotw_qsl_rcvd, qsl_rcvd, sat_name from log where gridsquare <>''  AND sat_name <>''");
     }
 
 
@@ -9025,10 +9023,8 @@ QList<QSO *> DataProxy_SQLite::getSatGridStats(int _log)
                 //qDebug() << Q_FUNC_INFO << " - bandid" << QString::number((query.value(nameCol)).toInt());
                 _qso->setBand(getNameFromBandId((query.value(nameCol)).toInt()));
 
-                nameCol = rec.indexOf("modeid");
-                //qDebug() << Q_FUNC_INFO << " - modeid" << QString::number((query.value(nameCol)).toInt());
-                //_qso->setMode(getNameFromModeId((query.value(nameCol)).toInt())); // SetMode sets also submode
-                _qso->setSubmode(getSubModeFromId((query.value(nameCol)).toInt())); // SetMode sets also submode
+                nameCol = rec.indexOf("submodeid");
+                _qso->setSubmode(getSubModeFromId((query.value(nameCol)).toInt()));    // It also sets the mode
 
                 nameCol = rec.indexOf("sat_name");
                 _qso->setSatName((query.value(nameCol)).toString());

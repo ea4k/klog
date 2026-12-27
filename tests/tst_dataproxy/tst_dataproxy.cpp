@@ -56,6 +56,8 @@ private slots:
     void test_submodeRoundTrip();
     void test_modeIdsForFilter();
     void test_subModesInLog();
+    void test_satStatsSubmode_data();
+    void test_satStatsSubmode();
     void test_bandClassification_data();
     void test_bandClassification();
 
@@ -413,6 +415,78 @@ void tst_DataProxy::test_subModesInLog()
     QCOMPARE(dataProxy->getQSOsInMode("C4FM", 1), 1);
     // The group holds USB, LSB and the QSOs logged as plain SSB, so it is strictly bigger
     QVERIFY2(ssbGroup > usb + lsb, "SSB must count its submodes and the plain SSB QSOs");
+}
+
+void tst_DataProxy::test_satStatsSubmode_data()
+{
+    QTest::addColumn<QString>("entered");
+    QTest::addColumn<QString>("expectedMode");
+    QTest::addColumn<bool>("withSubmode");      // false: old QSO, without log.submode
+    QTest::addColumn<int>("minute");
+
+    QTest::newRow("FT4")            << "FT4" << "MFSK" << true  << 1;
+    QTest::newRow("USB")            << "USB" << "SSB"  << true  << 2;
+    QTest::newRow("CW")             << "CW"  << "CW"   << true  << 3;
+    QTest::newRow("CW no submode")  << "CW"  << "CW"   << false << 4;
+}
+
+void tst_DataProxy::test_satStatsSubmode()
+{
+    // The statistics must return the submode worked, not its parent mode (issue #610)
+    QFETCH(QString, entered);
+    QFETCH(QString, expectedMode);
+    QFETCH(bool, withSubmode);
+    QFETCH(int, minute);
+
+    const QString call = QString("EA%1SAT").arg(minute);
+    QSqlQuery q;
+    QVERIFY(q.exec("SELECT dxcc FROM entity WHERE dxcc=281"));
+    if (!q.next())
+        QVERIFY(q.exec("INSERT INTO entity (name, cqz, ituz, continent, latitude, longitude, utc, dxcc, mainprefix) "
+                       "VALUES ('Spain', 14, 37, 1, 40.37, 4.88, -1, 281, 'EA')"));
+
+    QSO qso;
+    qso.clear();
+    qso.setCall(call);
+    qso.setDateTimeOn(QDateTime(QDate(2024, 3, 29), QTime(10, minute, 0), QTimeZone::UTC));
+    qso.setBand("13CM");
+    qso.setMode(entered);
+    qso.setGridSquare("IN80");
+    qso.setDXCC(281);
+    qso.setSatName("QO-100");
+    qso.setLogId(1);
+    const int id = dataProxy->addQSO(qso);
+    QVERIFY(id > 0);
+    if (!withSubmode)
+        QVERIFY(q.exec(QString("UPDATE log SET submode = NULL WHERE id=%1").arg(id)));
+
+    auto check = [&](const QList<QSO*> &_qsos, const char *_name)
+    {
+        int found = 0;
+        QString mode, submode;
+        for (const QSO *stored : _qsos)
+        {
+            if (stored->getCall() != call)
+                continue;
+            found++;
+            mode = stored->getMode();
+            submode = stored->getSubmode();
+        }
+        qDeleteAll(_qsos);
+        QVERIFY2(found == 1, _name);
+        QVERIFY2(submode == entered, qPrintable(QString("%1: %2").arg(_name, submode)));
+        QVERIFY2(mode == expectedMode, qPrintable(QString("%1: %2").arg(_name, mode)));
+    };
+
+    for (const int logNumber : {1, -1})     // One log and all of them use different queries
+    {
+        check(dataProxy->getSatGridStats(logNumber), "getSatGridStats");
+        if (QTest::currentTestFailed()) return;
+        check(dataProxy->getSatDXCCStats(logNumber), "getSatDXCCStats");
+        if (QTest::currentTestFailed()) return;
+        check(dataProxy->getGridStats(logNumber), "getGridStats");
+        if (QTest::currentTestFailed()) return;
+    }
 }
 
 void tst_DataProxy::test_bandClassification_data()
