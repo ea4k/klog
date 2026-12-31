@@ -12,6 +12,7 @@ Dec 2026 - 2.6.1
 - Reject HTML error pages when downloading the country file. (TNX YL3GBC)
 - Do not tell the user TQSL succeeded when it may have failed. (TNX YL3GBC)
 - Refresh the awards panel after a LoTW download. (TNX YL3GBC)
+- Bugfix: The satellite grid and satellite DXCC statistics showed the parent mode (MFSK, SSB) instead of the submode worked (FT4, USB) (Closes #610)
 - Translations: Catalan (TNX Txema), Latvian (TNX YL3GBC), Spanish (EA4K)
 
 Aug 2026 - 2.6
