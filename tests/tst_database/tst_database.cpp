@@ -55,6 +55,7 @@
         private slots:
             void initTestCase(); // will be called before the first test function is executed.
             void test_Constructor();
+            void test_ARRLSections();
             void test_CreateDB();
             void test_ExistingTables();
             void test_DataInTables();
@@ -126,6 +127,40 @@ void tst_DataBase::test_Constructor()
     //qDebug() << Q_FUNC_INFO << " - END";
 }
 
+void tst_DataBase::test_ARRLSections()
+{
+    QSqlQuery query;
+    QVERIFY2(query.exec("SELECT shortname, name FROM arrl_sect_enumeration ORDER BY id"),
+             qPrintable(query.lastError().text()));
+
+    QMap<QString, QString> sections;
+    QString code;
+    while (query.next())
+    {
+        code = query.value(0).toString();
+        const QString name = query.value(1).toString();
+        QVERIFY2(!sections.contains(code), qPrintable(code));
+        QVERIFY2(!name.isEmpty(), qPrintable(code));
+        QVERIFY2(util->isValidARRLSect(code), qPrintable(code));
+        sections.insert(code, name);
+    }
+
+    QCOMPARE(sections.size(), 90); // ADIF 3.1.8, including historical sections
+    QCOMPARE(code, "AK");
+    QCOMPARE(sections.value("AK"), "Alaska");
+    QCOMPARE(sections.value("AL"), "Alabama");
+    QCOMPARE(sections.value("AB"), "Alberta");
+    QCOMPARE(sections.value("EWA"), "Eastern Washington");
+    QCOMPARE(sections.value("GA"), "Georgia");
+    QCOMPARE(sections.value("GH"), "Golden Horseshoe");
+    QCOMPARE(sections.value("GTA"), "Greater Toronto Area");
+    QCOMPARE(sections.value("NWT"), "Northwest Territories/Yukon/Nunavut");
+    QCOMPARE(sections.value("PE"), "Prince Edward Island");
+    QCOMPARE(sections.value("TER"), "Territories");
+    QCOMPARE(sections.value("WY"), "Wyoming");
+    QVERIFY(!util->isValidARRLSect("EWAGA"));
+}
+
 void tst_DataBase::test_CreateDB()
 {
     KLOG_REQUIRE_CTY_DATA();
@@ -153,7 +188,6 @@ void tst_DataBase::test_ExistingTables()
     //DataBase db(Q_FUNC_INFO, version, util->getKLogDBFile());
 
     //TODO: This test fails // QCOMPARE(db->isTheTableExisting("ant_path_enumeration"), true);
-    //TODO: This test fails // qCOMPARE(db->isTheTableExisting("arrl_sect_enumeration"), true);
     //TODO: This test fails // qCOMPARE(db->isTheTableExisting("award_enumeration"), true);
     // qCOMPARE(db->isTheTableExisting("awarddxcc"), true);
     // qCOMPARE(db->isTheTableExisting("awardwaz"), true);
@@ -191,7 +225,6 @@ void tst_DataBase::test_DataInTables()
     //DataBase db(Q_FUNC_INFO, version, util->getKLogDBFile());
 
     QCOMPARE(db->hasTheTableData("ant_path_enumeration"), true);
-    QCOMPARE(db->hasTheTableData("arrl_sect_enumeration"), true);
     QCOMPARE(db->hasTheTableData("award_enumeration"), true);
     // qCOMPARE(db->hasTheTableData("awarddxcc"), false);
     // qCOMPARE(db->hasTheTableData("awardwaz"), false);

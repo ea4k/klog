@@ -51,6 +51,7 @@ private slots:
     void test_syncIgnoresLeftoverModeTemp();
     void test_syncSwappedIdsSameCallDateBand();
     void test_updateToLatestFrom031();
+    void test_updateToLatestFrom032();
     void cleanupTestCase();
 
 private:
@@ -204,6 +205,29 @@ void tst_DataBaseModeSync::test_updateToLatestFrom031()
     QVERIFY(db->updateToLatest());
     QCOMPARE(db->getDBVersion(), DBVersionf);
     QCOMPARE(qsoModes(), before);
+}
+
+void tst_DataBaseModeSync::test_updateToLatestFrom032()
+{
+    // DB 0.032 had just Alabama and Alaska, with IDs 1 and 2.
+    QVERIFY(exec("UPDATE softwarecontrol SET dbversion = 0.032"));
+    QVERIFY(exec("DELETE FROM arrl_sect_enumeration WHERE shortname NOT IN ('AL', 'AK')"));
+    QVERIFY(exec("UPDATE arrl_sect_enumeration SET id = 2 WHERE shortname = 'AK'"));
+    insertQSOs(1);
+    QVERIFY(exec("UPDATE log SET arrl_sect = 'AK', my_arrl_sect = 'AL'"));
+
+    QVERIFY(db->updateToLatest());
+    QCOMPARE(db->getDBVersion(), DBVersionf);
+    QSqlQuery sections("SELECT COUNT(*), COUNT(DISTINCT shortname) FROM arrl_sect_enumeration");
+    QVERIFY(sections.next());
+    QCOMPARE(sections.value(0).toInt(), 90);
+    QCOMPARE(sections.value(1).toInt(), 90);
+    QSqlQuery qso("SELECT a.id, b.id FROM log "
+                  "JOIN arrl_sect_enumeration a ON a.shortname = log.arrl_sect "
+                  "JOIN arrl_sect_enumeration b ON b.shortname = log.my_arrl_sect");
+    QVERIFY(qso.next());
+    QCOMPARE(qso.value(0).toInt(), 2);
+    QCOMPARE(qso.value(1).toInt(), 1);
 }
 
 void tst_DataBaseModeSync::test_syncSwappedIdsSameCallDateBand()
