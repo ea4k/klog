@@ -44,7 +44,7 @@
 #include "../klogdefinitions.h"
 
 class QSqlRelationalTableModel;
-const float DBVersionf = 0.032f; // This is the latest version of the DB.
+const float DBVersionf = 0.033f; // This is the latest version of the DB.
 
 class DataBase : public QObject
 {
@@ -155,6 +155,7 @@ private:
     bool updateTo030(); // Adds OFDM mode (RIBBIT_PIX, RIBBIT_SMS) and FREEDATA submode from ADIF 3.1.7
     bool updateTo031(); // Fixes log's UNIQUE constraint to key on submode instead of modeid (issue #1119)
     bool updateTo032(); // Adds JTTY submode (ADIF 3.1.8) and splits MFSK128/MFSK128L (issue #1160)
+    bool updateTo033(); // Adds missing ARRL sections (issue #764)
 
     bool updateTableLog(const int _version);
     bool updateDBVersion(QString _softV, QString _dbV);
@@ -215,6 +216,7 @@ private:
     //bool createAndPopulateQSO_CompleteEnumeration();
     bool createAndPopulateAwardEnumeration();
     bool createAndPopulateARRLSectEnumeration();
+    bool populateARRLSectEnumeration();
 
     bool createTableQSL_Via_enumeration();
     bool populateTableQSL_Via_enumeration();

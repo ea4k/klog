@@ -1016,7 +1016,7 @@ bool DataBase::updateToLatest()
 /*
  * With the DB updates, the function that is called from here should be also updated.
  * The updateXXX are recursive calls that calls the previous one.
- * Update float DBVersionf = 0.032f; in database.h to the latest version!
+ * Update float DBVersionf = 0.033f; in database.h to the latest version!
  * To rebuild the Mode table and add new modes
  */
     //qDebug() << Q_FUNC_INFO << " - Start";
@@ -1027,7 +1027,7 @@ bool DataBase::updateToLatest()
         //return false;
     }
     //qDebug() << Q_FUNC_INFO << " - Let's update!";
-    return updateTo032();
+    return updateTo033();
 }
 
 
@@ -2307,23 +2307,112 @@ bool DataBase::createAndPopulateARRLSectEnumeration()
                "id INTEGER PRIMARY KEY AUTOINCREMENT, "
                "shortname VARCHAR(2) NOT NULL, "
                "name VARCHAR(30) NOT NULL)");
-    if (!execQuery(Q_FUNC_INFO, stringQuery))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('AL', 'Alabama')"))
-        return false;
+    return execQuery(Q_FUNC_INFO, stringQuery) && populateARRLSectEnumeration();
+}
 
-    /*
-    execQuery(");
-    execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('AB', 'Alberta')");
-    execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('AR', 'Arkansas')");
-    execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('AZ', 'Arizona')");
-    execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('BC', 'British Columbia')");
-    execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('CO', 'Colorado')");
-    */
-
-    //The following must be the last one
-    return execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('AK', 'Alaska')");
-        return false;
+bool DataBase::populateARRLSectEnumeration()
+{
+    // ADIF 3.1.8, III.B.2. Keep historical sections for older QSOs.
+    const QStringList sectionValues = QStringLiteral(
+        "('AL', 'Alabama')\n"
+        "('AB', 'Alberta')\n"
+        "('AR', 'Arkansas')\n"
+        "('AZ', 'Arizona')\n"
+        "('BC', 'British Columbia')\n"
+        "('CO', 'Colorado')\n"
+        "('CT', 'Connecticut')\n"
+        "('DE', 'Delaware')\n"
+        "('EB', 'East Bay')\n"
+        "('EMA', 'Eastern Massachusetts')\n"
+        "('ENY', 'Eastern New York')\n"
+        "('EPA', 'Eastern Pennsylvania')\n"
+        "('EWA', 'Eastern Washington')\n"
+        "('GA', 'Georgia')\n"
+        "('GH', 'Golden Horseshoe')\n"
+        "('GTA', 'Greater Toronto Area')\n"
+        "('ID', 'Idaho')\n"
+        "('IL', 'Illinois')\n"
+        "('IN', 'Indiana')\n"
+        "('IA', 'Iowa')\n"
+        "('KS', 'Kansas')\n"
+        "('KY', 'Kentucky')\n"
+        "('LAX', 'Los Angeles')\n"
+        "('LA', 'Louisiana')\n"
+        "('ME', 'Maine')\n"
+        "('MB', 'Manitoba')\n"
+        "('MAR', 'Maritime')\n"
+        "('MDC', 'Maryland-DC')\n"
+        "('MI', 'Michigan')\n"
+        "('MN', 'Minnesota')\n"
+        "('MS', 'Mississippi')\n"
+        "('MO', 'Missouri')\n"
+        "('MT', 'Montana')\n"
+        "('NE', 'Nebraska')\n"
+        "('NV', 'Nevada')\n"
+        "('NB', 'New Brunswick')\n"
+        "('NH', 'New Hampshire')\n"
+        "('NM', 'New Mexico')\n"
+        "('NLI', 'New York City-Long Island')\n"
+        "('NL', 'Newfoundland/Labrador')\n"
+        "('NC', 'North Carolina')\n"
+        "('ND', 'North Dakota')\n"
+        "('NTX', 'North Texas')\n"
+        "('NFL', 'Northern Florida')\n"
+        "('NNJ', 'Northern New Jersey')\n"
+        "('NNY', 'Northern New York')\n"
+        "('NT', 'Northwest Territories/Yukon/Nunavut')\n"
+        "('NWT', 'Northwest Territories/Yukon/Nunavut')\n"
+        "('NS', 'Nova Scotia')\n"
+        "('OH', 'Ohio')\n"
+        "('OK', 'Oklahoma')\n"
+        "('ON', 'Ontario')\n"
+        "('ONE', 'Ontario East')\n"
+        "('ONN', 'Ontario North')\n"
+        "('ONS', 'Ontario South')\n"
+        "('ORG', 'Orange')\n"
+        "('OR', 'Oregon')\n"
+        "('PAC', 'Pacific')\n"
+        "('PE', 'Prince Edward Island')\n"
+        "('PR', 'Puerto Rico')\n"
+        "('QC', 'Quebec')\n"
+        "('RI', 'Rhode Island')\n"
+        "('SV', 'Sacramento Valley')\n"
+        "('SDG', 'San Diego')\n"
+        "('SF', 'San Francisco')\n"
+        "('SJV', 'San Joaquin Valley')\n"
+        "('SB', 'Santa Barbara')\n"
+        "('SCV', 'Santa Clara Valley')\n"
+        "('SK', 'Saskatchewan')\n"
+        "('SC', 'South Carolina')\n"
+        "('SD', 'South Dakota')\n"
+        "('STX', 'South Texas')\n"
+        "('SFL', 'Southern Florida')\n"
+        "('SNJ', 'Southern New Jersey')\n"
+        "('TN', 'Tennessee')\n"
+        "('TER', 'Territories')\n"
+        "('VI', 'US Virgin Islands')\n"
+        "('UT', 'Utah')\n"
+        "('VT', 'Vermont')\n"
+        "('VA', 'Virginia')\n"
+        "('WCF', 'West Central Florida')\n"
+        "('WTX', 'West Texas')\n"
+        "('WV', 'West Virginia')\n"
+        "('WMA', 'Western Massachusetts')\n"
+        "('WNY', 'Western New York')\n"
+        "('WPA', 'Western Pennsylvania')\n"
+        "('WWA', 'Western Washington')\n"
+        "('WI', 'Wisconsin')\n"
+        "('WY', 'Wyoming')\n"
+        // Alaska must be inserted last.
+        "('AK', 'Alaska')"
+    ).split(QLatin1Char('\n'));
+    const QString insertQuery = QStringLiteral("INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ");
+    for (const QString &values : sectionValues)
+    {
+        if (!execQuery(Q_FUNC_INFO, insertQuery + values))
+            return false;
+    }
+    return true;
 }
 
 
@@ -4793,6 +4882,30 @@ bool DataBase::updateTo032()
         return false;
 
     return updateDBVersion(softVersion, "0.032");
+}
+
+bool DataBase::updateTo033()
+{
+    if (getDBVersion() >= 0.033f)
+        return true;
+
+    if (!updateTo032() || !beginTransaction())
+        return false;
+
+    // SQLite resolves the shared inserts to the temporary table first. Only
+    // append missing sections to the logbook so existing IDs stay unchanged.
+    if (!execQuery(Q_FUNC_INFO, "CREATE TEMP TABLE arrl_sect_enumeration (shortname, name)") ||
+        !populateARRLSectEnumeration() ||
+        !execQuery(Q_FUNC_INFO, "INSERT INTO main.arrl_sect_enumeration (shortname, name) "
+                                "SELECT shortname, name FROM temp.arrl_sect_enumeration "
+                                "WHERE shortname NOT IN (SELECT shortname FROM main.arrl_sect_enumeration)") ||
+        !execQuery(Q_FUNC_INFO, "DROP TABLE temp.arrl_sect_enumeration") ||
+        !updateDBVersion(softVersion, "0.033") || !commitTransaction())
+    {
+        rollbackTransaction();
+        return false;
+    }
+    return true;
 }
 
 int DataBase::getNumberOfQsos(const int _logNumber)
