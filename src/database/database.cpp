@@ -2313,187 +2313,106 @@ bool DataBase::createAndPopulateARRLSectEnumeration()
 bool DataBase::populateARRLSectEnumeration()
 {
     // ADIF 3.1.8, III.B.2. Keep historical sections for older QSOs.
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('AL', 'Alabama')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('AB', 'Alberta')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('AR', 'Arkansas')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('AZ', 'Arizona')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('BC', 'British Columbia')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('CO', 'Colorado')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('CT', 'Connecticut')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('DE', 'Delaware')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('EB', 'East Bay')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('EMA', 'Eastern Massachusetts')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('ENY', 'Eastern New York')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('EPA', 'Eastern Pennsylvania')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('EWA', 'Eastern Washington')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('GA', 'Georgia')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('GH', 'Golden Horseshoe')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('GTA', 'Greater Toronto Area')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('ID', 'Idaho')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('IL', 'Illinois')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('IN', 'Indiana')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('IA', 'Iowa')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('KS', 'Kansas')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('KY', 'Kentucky')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('LAX', 'Los Angeles')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('LA', 'Louisiana')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('ME', 'Maine')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('MB', 'Manitoba')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('MAR', 'Maritime')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('MDC', 'Maryland-DC')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('MI', 'Michigan')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('MN', 'Minnesota')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('MS', 'Mississippi')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('MO', 'Missouri')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('MT', 'Montana')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NE', 'Nebraska')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NV', 'Nevada')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NB', 'New Brunswick')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NH', 'New Hampshire')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NM', 'New Mexico')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NLI', 'New York City-Long Island')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NL', 'Newfoundland/Labrador')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NC', 'North Carolina')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('ND', 'North Dakota')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NTX', 'North Texas')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NFL', 'Northern Florida')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NNJ', 'Northern New Jersey')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NNY', 'Northern New York')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NT', 'Northwest Territories/Yukon/Nunavut')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NWT', 'Northwest Territories/Yukon/Nunavut')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('NS', 'Nova Scotia')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('OH', 'Ohio')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('OK', 'Oklahoma')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('ON', 'Ontario')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('ONE', 'Ontario East')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('ONN', 'Ontario North')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('ONS', 'Ontario South')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('ORG', 'Orange')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('OR', 'Oregon')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('PAC', 'Pacific')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('PE', 'Prince Edward Island')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('PR', 'Puerto Rico')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('QC', 'Quebec')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('RI', 'Rhode Island')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SV', 'Sacramento Valley')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SDG', 'San Diego')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SF', 'San Francisco')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SJV', 'San Joaquin Valley')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SB', 'Santa Barbara')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SCV', 'Santa Clara Valley')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SK', 'Saskatchewan')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SC', 'South Carolina')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SD', 'South Dakota')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('STX', 'South Texas')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SFL', 'Southern Florida')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('SNJ', 'Southern New Jersey')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('TN', 'Tennessee')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('TER', 'Territories')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('VI', 'US Virgin Islands')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('UT', 'Utah')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('VT', 'Vermont')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('VA', 'Virginia')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('WCF', 'West Central Florida')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('WTX', 'West Texas')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('WV', 'West Virginia')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('WMA', 'Western Massachusetts')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('WNY', 'Western New York')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('WPA', 'Western Pennsylvania')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('WWA', 'Western Washington')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('WI', 'Wisconsin')"))
-        return false;
-    if (!execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('WY', 'Wyoming')"))
-        return false;
-
-    //The following must be the last one
-    return execQuery(Q_FUNC_INFO, "INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ('AK', 'Alaska')");
+    const QStringList sectionValues = QStringLiteral(
+        "('AL', 'Alabama')\n"
+        "('AB', 'Alberta')\n"
+        "('AR', 'Arkansas')\n"
+        "('AZ', 'Arizona')\n"
+        "('BC', 'British Columbia')\n"
+        "('CO', 'Colorado')\n"
+        "('CT', 'Connecticut')\n"
+        "('DE', 'Delaware')\n"
+        "('EB', 'East Bay')\n"
+        "('EMA', 'Eastern Massachusetts')\n"
+        "('ENY', 'Eastern New York')\n"
+        "('EPA', 'Eastern Pennsylvania')\n"
+        "('EWA', 'Eastern Washington')\n"
+        "('GA', 'Georgia')\n"
+        "('GH', 'Golden Horseshoe')\n"
+        "('GTA', 'Greater Toronto Area')\n"
+        "('ID', 'Idaho')\n"
+        "('IL', 'Illinois')\n"
+        "('IN', 'Indiana')\n"
+        "('IA', 'Iowa')\n"
+        "('KS', 'Kansas')\n"
+        "('KY', 'Kentucky')\n"
+        "('LAX', 'Los Angeles')\n"
+        "('LA', 'Louisiana')\n"
+        "('ME', 'Maine')\n"
+        "('MB', 'Manitoba')\n"
+        "('MAR', 'Maritime')\n"
+        "('MDC', 'Maryland-DC')\n"
+        "('MI', 'Michigan')\n"
+        "('MN', 'Minnesota')\n"
+        "('MS', 'Mississippi')\n"
+        "('MO', 'Missouri')\n"
+        "('MT', 'Montana')\n"
+        "('NE', 'Nebraska')\n"
+        "('NV', 'Nevada')\n"
+        "('NB', 'New Brunswick')\n"
+        "('NH', 'New Hampshire')\n"
+        "('NM', 'New Mexico')\n"
+        "('NLI', 'New York City-Long Island')\n"
+        "('NL', 'Newfoundland/Labrador')\n"
+        "('NC', 'North Carolina')\n"
+        "('ND', 'North Dakota')\n"
+        "('NTX', 'North Texas')\n"
+        "('NFL', 'Northern Florida')\n"
+        "('NNJ', 'Northern New Jersey')\n"
+        "('NNY', 'Northern New York')\n"
+        "('NT', 'Northwest Territories/Yukon/Nunavut')\n"
+        "('NWT', 'Northwest Territories/Yukon/Nunavut')\n"
+        "('NS', 'Nova Scotia')\n"
+        "('OH', 'Ohio')\n"
+        "('OK', 'Oklahoma')\n"
+        "('ON', 'Ontario')\n"
+        "('ONE', 'Ontario East')\n"
+        "('ONN', 'Ontario North')\n"
+        "('ONS', 'Ontario South')\n"
+        "('ORG', 'Orange')\n"
+        "('OR', 'Oregon')\n"
+        "('PAC', 'Pacific')\n"
+        "('PE', 'Prince Edward Island')\n"
+        "('PR', 'Puerto Rico')\n"
+        "('QC', 'Quebec')\n"
+        "('RI', 'Rhode Island')\n"
+        "('SV', 'Sacramento Valley')\n"
+        "('SDG', 'San Diego')\n"
+        "('SF', 'San Francisco')\n"
+        "('SJV', 'San Joaquin Valley')\n"
+        "('SB', 'Santa Barbara')\n"
+        "('SCV', 'Santa Clara Valley')\n"
+        "('SK', 'Saskatchewan')\n"
+        "('SC', 'South Carolina')\n"
+        "('SD', 'South Dakota')\n"
+        "('STX', 'South Texas')\n"
+        "('SFL', 'Southern Florida')\n"
+        "('SNJ', 'Southern New Jersey')\n"
+        "('TN', 'Tennessee')\n"
+        "('TER', 'Territories')\n"
+        "('VI', 'US Virgin Islands')\n"
+        "('UT', 'Utah')\n"
+        "('VT', 'Vermont')\n"
+        "('VA', 'Virginia')\n"
+        "('WCF', 'West Central Florida')\n"
+        "('WTX', 'West Texas')\n"
+        "('WV', 'West Virginia')\n"
+        "('WMA', 'Western Massachusetts')\n"
+        "('WNY', 'Western New York')\n"
+        "('WPA', 'Western Pennsylvania')\n"
+        "('WWA', 'Western Washington')\n"
+        "('WI', 'Wisconsin')\n"
+        "('WY', 'Wyoming')\n"
+        // Alaska must be inserted last.
+        "('AK', 'Alaska')"
+    ).split(QLatin1Char('\n'));
+    const QString insertQuery = QStringLiteral("INSERT INTO arrl_sect_enumeration (shortname, name) VALUES ");
+    for (const QString &values : sectionValues)
+    {
+        if (!execQuery(Q_FUNC_INFO, insertQuery + values))
+            return false;
+    }
+    return true;
 }
 
 
