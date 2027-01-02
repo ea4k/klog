@@ -303,6 +303,11 @@ bool DataBase::createConnection(const QString &function, bool newDB)
         else
         {
             //qDebug() << Q_FUNC_INFO << ": created and opened after the creation" ;
+            // Most of these settings only last while the connection is open, so they are needed
+            // every time. KLog can work without them: a failure must not block the user's log.
+            if (!setPragma())
+                qWarning() << Q_FUNC_INFO << "Not all the SQLite settings could be applied";
+
             if (!isTheDBCreated())
             {
                 //qDebug() << Q_FUNC_INFO << ": DB is still not created"  ;
@@ -313,7 +318,6 @@ bool DataBase::createConnection(const QString &function, bool newDB)
                     return false;
                 }
                 //qDebug() << Q_FUNC_INFO << ": After creation"  ;
-                setPragma();
             }
         }
     }
@@ -331,20 +335,29 @@ bool DataBase::createConnection(const QString &function, bool newDB)
 bool DataBase::setPragma()
 {
     //qDebug() << Q_FUNC_INFO << " - Start"  ;
-    QSqlQuery query;
-    // Use Write-Ahead Logging (allows readers to not block writers)
-    if (!query.exec("PRAGMA journal_mode=WAL;")) return false;
+    // Many users keep the logbook in a network folder, so these settings must be safe there.
+    // WAL must not be used: SQLite does not support it over a network filesystem and, as it is
+    // stored in the DB file, it would remain if the logbook is moved to a network folder later.
+    // FULL is needed because NORMAL is only completely safe with WAL.
+    // See https://github.com/ea4k/klog/issues/1182
+    const QStringList pragmas = {
+        "PRAGMA journal_mode=DELETE",
+        "PRAGMA synchronous=FULL",
+        "PRAGMA cache_size=-20000",     // 20MB approx
+        "PRAGMA temp_store=MEMORY"      // Store temporary tables in RAM
+    };
 
-    // NORMAL is safe enough for WAL mode, significantly faster than FULL
-    if (!query.exec("PRAGMA synchronous=NORMAL;")) return false;
-
-    // Increase cache size (e.g., -20000 = 20MB approx)
-    if (!query.exec("PRAGMA cache_size=-20000;")) return false;
-
-    // Store temporary tables in RAM
-    if (!query.exec("PRAGMA temp_store=MEMORY;")) return false;
-
-    return true;
+    bool allApplied = true;
+    for (const QString &pragma : pragmas)
+    {
+        QSqlQuery query;
+        if (!query.exec(pragma))
+        {
+            queryErrorManagement(Q_FUNC_INFO, query.lastError().databaseText(), query.lastError().text(), pragma);
+            allApplied = false;
+        }
+    }
+    return allApplied;
 }
 
 bool DataBase::isTheDBCreated()
@@ -748,7 +761,7 @@ bool DataBase::createDataBase()
     execQuery(Q_FUNC_INFO, stringQuery);
 
 
-    if (updateDBVersion(softVersion, QString::number(DBVersionf)))
+    if (!updateDBVersion(softVersion, QString::number(DBVersionf)))
     { // It was not possible to save the DB version
         //qDebug() << Q_FUNC_INFO << ": Not possible to update the DB version";
         logEvent(Q_FUNC_INFO, "END-17", Debug);
