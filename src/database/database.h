@@ -119,7 +119,7 @@ private:
     bool updateEntity (const QString &_codeString, const int _code);
     bool doesEntityTablehaveData();
     bool createDataBase();
-    bool setPragma();       // Defines the PRAGMA for the DB
+    bool setPragma();       // Defines the PRAGMA for the DB. To be called each time the DB is opened
 
     bool isTheTableExisting(const QString &_tableName);
     bool hasTheTableData(const QString &_tableName);

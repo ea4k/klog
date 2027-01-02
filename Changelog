@@ -1,4 +1,5 @@
 Dec 2026 - 2.6.1
+- Bugfix: Creating a new logbook was internally reported as an error, and the SQLite settings were never applied. They are now applied each time the logbook is opened, with values that are safe for logbooks in network folders (Closes #1182)
 - Bugfix: QSOs received from WSJT-X while working a satellite were logged as terrestrial. KLog now only takes the TX frequency from WSJT-X, and keeps the satellite, the SAT propagation mode, the RX frequency and the split. After adding a QSO they are kept if it was logged automatically or if "Keep this data" is checked in the Satellites tab (Closes #1170)
 - Bugfix: Once a QSO was logged, the station still selected in WSJT-X was shown again in KLog, marked as a dupe.
 - Enhancement: The RST RX is filled as soon as the report is decoded by WSJT-X, without waiting for the QSO to be logged there.
